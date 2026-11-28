@@ -41,11 +41,12 @@ export default function Landing() {
   return (
     <article className="landing">
       <header className="hero-board">
-        <h1>Which model recommends games best? A plain popularity list nearly won.</h1>
+        <h1>Video game recommendations, evaluated on Amazon reviews</h1>
         <p className="lede">
-          Five models were scored on the same {n(R.data.eval_users)} Amazon shoppers, each predicting the games a
-          shopper reviewed after a fixed date. The score is NDCG@10, higher is better; the thin band is the 95%
-          confidence interval.
+          Five models were compared on the same {n(R.data.eval_users)} shoppers: each model predicts what a shopper
+          reviews after a fixed date, using only reviews before it. A list of the most reviewed products of the
+          last 180 days scored as well as the best personalised model. Scores are NDCG@10 (higher is better) with
+          95% confidence intervals.
         </p>
         <Bars rows={boardRows} max={0.025} format={f3} grow ranked testId="leaderboard" />
         <p className="verdict">
@@ -62,10 +63,10 @@ export default function Landing() {
       </header>
 
       <section className="finding">
-        <h2>New players: three saved games beat the popularity list</h2>
+        <h2>New users: recommendations from a wishlist</h2>
         <p>
           {pct(R.data.cold_share, 0)} of test reviews come from shoppers or products the models had never seen. For a
-          new player, the site sums the item-to-item similarities of the games they save. Tested on{" "}
+          new user, the site adds up the item-to-item similarities of the games they save. On{" "}
           {n(cs3.users)} new shoppers, with their first reviews standing in for a wishlist, three saved games
           raised NDCG@10 {(cs3.wishlist_knn.ndcg / cs3.recent_popular.ndcg).toFixed(1)}-fold over the popularity list ({signed(R.coldstart_seed3_diff.diff)}, interval {signed(R.coldstart_seed3_diff.ci[0])} to{" "}
           {signed(R.coldstart_seed3_diff.ci[1])}).
@@ -74,18 +75,19 @@ export default function Landing() {
       </section>
 
       <section className="finding">
-        <h2>Search: by meaning finds {ratio.toFixed(1)}× more of the right products</h2>
+        <h2>Search: meaning versus exact words</h2>
         <p>
-          {R.search.queries} category searches such as &ldquo;xbox one headsets&rdquo;, against titles only. The
-          score is the share of the top ten that belong to the category. Fusing both methods made it worse, so
-          meaning is the default. When the query describes a game without naming it, exact-word search returns
+          On {R.search.queries} category searches such as &ldquo;xbox one headsets&rdquo;, searching by meaning put
+          {ratio.toFixed(1)} times as many products of the right category in the top ten as exact-word search. Both
+          indexes see titles only. Combining the two methods scored lower than meaning alone, so meaning is the
+          default. When the query describes a game without naming it, exact-word search returns
           nothing {R.search.describe_keyword_no_result} times out of {n(R.search.describe_queries)}.
         </p>
         <Bars rows={searchRows} max={0.45} format={f3} />
       </section>
 
       <section className="finding">
-        <h2>How the numbers were kept honest</h2>
+        <h2>Evaluation method</h2>
         <ul className="rules">
           <li>One global cut-off date: models learn from reviews before it and are tested on reviews after it.</li>
           <li>Settings are tuned on a validation period; the test period is scored once per model.</li>
@@ -95,7 +97,7 @@ export default function Landing() {
       </section>
 
       <section className="finding">
-        <h2>How it&apos;s built</h2>
+        <h2>System</h2>
         <ol className="pipeline">
           <li><strong>{n(R.data.interactions)} reviews</strong> from {n(R.data.users)} shoppers and {n(R.data.items)} products</li>
           <li><strong>Candidates</strong> from matrix factorisation, item neighbours and recent popularity</li>

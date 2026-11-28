@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { Atkinson_Hyperlegible, Chakra_Petch } from "next/font/google";
+import { Source_Sans_3 } from "next/font/google";
 import { Nav } from "@/components/Nav";
 import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
-const display = Chakra_Petch({ subsets: ["latin"], weight: ["500", "600", "700"], variable: "--font-display" });
-const body = Atkinson_Hyperlegible({ subsets: ["latin"], weight: ["400", "700"], variable: "--font-body" });
+const sans = Source_Sans_3({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   title: "GameFinder: a measured video game recommender",
@@ -14,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable}`}>
+    <html lang="en" className={sans.variable}>
       <body>
         <AuthProvider>
           <Nav />

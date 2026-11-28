@@ -11,7 +11,7 @@ async function search(page: Page, q: string, mode: "semantic" | "keyword" | "hyb
 
 test("the landing page shows the measured results and leads to the demo", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("popularity list");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("evaluated on Amazon reviews");
   await expect(page.getByTestId("leaderboard").locator("li")).toHaveCount(5);
   await page.getByTestId("cta-demo").click();
   await expect(page).toHaveURL(/\/search$/);
