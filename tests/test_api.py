@@ -56,3 +56,15 @@ def test_auth_and_wishlist_endpoints():
         assert c.delete("/me/wishlist/w1", headers=h).status_code == 404
     finally:
         app_module.app.dependency_overrides.clear()
+
+
+def test_search_mode_parameter():
+    from tests.test_search import OrderEmbedder, SearchRepo
+    app_module.app.dependency_overrides[app_module.get_service] = lambda: Service(SearchRepo(), embedder=OrderEmbedder())
+    try:
+        c = TestClient(app_module.app)
+        assert c.get("/search?q=zelda&mode=semantic").json()["mode"] == "semantic"
+        assert c.get("/search?q=zelda&mode=fuzzy").status_code == 422
+        assert c.get("/search?q=zelda").json()["mode"] == "keyword"
+    finally:
+        app_module.app.dependency_overrides.clear()

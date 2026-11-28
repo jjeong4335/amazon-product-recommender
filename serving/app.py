@@ -17,8 +17,9 @@ def get_service() -> Service:
     global _service
     if _service is None:                      # created on first request, not at import
         from serving.auth import JWTTokens
+        from serving.embedding import FastEmbedder
         from serving.repository import PostgresRepository
-        _service = Service(PostgresRepository(), JWTTokens())
+        _service = Service(PostgresRepository(), JWTTokens(), FastEmbedder())
     return _service
 
 
@@ -64,8 +65,9 @@ def similar(item_id: str, k: int = Query(10, ge=1, le=MAX_K), svc: Service = Dep
 
 @app.get("/search")
 def search(q: str = Query(..., min_length=1, max_length=200), k: int = Query(10, ge=1, le=MAX_K),
+           mode: str = Query("keyword", pattern="^(keyword|semantic|hybrid)$"),
            svc: Service = Depends(get_service)):
-    return _call(svc.search, q, k)
+    return _call(svc.search, q, k, mode)
 
 
 @app.post("/auth/signup", status_code=201)

@@ -2,10 +2,11 @@
 #   cp .env.example .env    # then put a random JWT_SECRET in .env
 #   docker compose up -d --build
 #   DATABASE_URL=postgresql://recsys:recsys@localhost:5432/recsys python scripts/export_serving.py --model als
+#   docker compose run --rm -v "$PWD/scripts:/app/scripts" api python scripts/embed_items.py
 #   curl localhost:8000/health
 services:
   db:
-    image: postgres:16
+    image: pgvector/pgvector:pg16     # PostgreSQL 16 + pgvector
     environment:
       POSTGRES_USER: recsys
       POSTGRES_PASSWORD: recsys
