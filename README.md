@@ -85,7 +85,8 @@ python scripts/latency.py --requests 1000                      # p50 / p95 -> re
 - Unknown users get the RecentPopular list, labelled `"source": "fallback_cold_start"`.
 - Every response carries `model_version`. A new version is loaded and switched to active in one transaction, so readers never see a half-loaded model.
 - `/search` has three modes: `keyword` (PostgreSQL full-text search on titles, GIN index), `semantic` (title embeddings in pgvector, HNSW index) and `hybrid` (reciprocal rank fusion of both). See the next section.
-- CI runs the API and a schema → load → query test against a real PostgreSQL 16 service.
+- Other endpoints: `/browse` (search by meaning within filters, or filters alone), `/facets`, `/items/{id}`, `/popular?kind=game|hardware`, `/auth/signup`, `/auth/login`, `/me/wishlist`, `/me/recommendations`.
+- CI runs the API and a schema → load → query test against a real PostgreSQL 16 service with pgvector.
 - Latency (`results/latency.json`): over 1,000 requests to `/recommend` after 50 warm-up requests, 10% of them unknown users, one at a time against the local docker compose stack on an 8-core / 8.6 GB laptop: **p50 2.17 ms, p95 2.88 ms, p99 3.54 ms**. This includes HTTP, FastAPI and one PostgreSQL lookup, not network distance.
 - Loaded version v1 (recent_popular): 1,895,240 precomputed recommendations, 512,230 item neighbours, 25,612 items.
 
@@ -93,8 +94,8 @@ python scripts/latency.py --requests 1000                      # p50 / p95 -> re
 
 `web/` is a Next.js + TypeScript app.
 - **Home:** the measured results from [`results/`](results/). Every figure comes from `web/lib/results.json`, which `scripts/export_web_results.py` generates, and a test fails if the two disagree.
-- **Search:** searches by meaning (semantic search) and shows product images.
-- **Trending:** split into games and consoles & accessories.
+- **Search:** by meaning (the method that measured best), with a filter panel: platform family (PlayStation, Xbox, Nintendo, PC, other), product type, ESRB age rating, release-year range and minimum star rating. Filters also work without a query, ordered by reviews in the last 180 days.
+- **Trending:** split into games and consoles & accessories. It isn't affected by the search filters.
 - **Product pages:** the listing's description, features, release date, ESRB rating and publisher, review numbers from this dataset, and Amazon's star rating. The star rating is a 2023 snapshot, shown for display only and never given to the models, because it includes the evaluation period.
 - **Accounts:** sign-in and a wishlist whose recommendations say which saved game they come from.
 
@@ -102,11 +103,14 @@ The browser only talks to the web app. `/api/*` is proxied to FastAPI, so the AP
 
 ```bash
 docker compose up -d --build                     # db + api + web
-DATABASE_URL=postgresql://recsys:recsys@localhost:5432/recsys python scripts/update_items.py   # images, kinds, details
+export DATABASE_URL=postgresql://recsys:recsys@localhost:5432/recsys
+python scripts/export_serving.py --model recent_popular            # precomputed lists (once)
+python scripts/update_items.py                                     # images, kinds, platforms, details, ratings
+docker compose run --rm -v "$PWD/scripts:/app/scripts" api python scripts/embed_items.py   # title embeddings
 open http://localhost:3000
 ```
 
-**End-to-end tests:** Playwright drives the production build against a live API and PostgreSQL in CI, seeded with a small invented catalogue (`scripts/seed_demo.py`). They cover the landing page, trending by product group, search by meaning vs exact words, product details, sign-up → wishlist → recommendations with reasons, and a wrong password.
+**End-to-end tests:** Playwright drives the production build against a live API and PostgreSQL in CI, seeded with a small invented catalogue (`scripts/seed_demo.py`). They cover the landing page, trending by product group, search by meaning narrowed by filters, filters without a query, product details, sign-up → wishlist → recommendations with reasons, and a wrong password.
 
 ## Search: keyword vs semantic
 
