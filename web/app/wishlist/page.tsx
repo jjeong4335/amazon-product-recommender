@@ -60,7 +60,9 @@ export default function WishlistPage() {
           <h2 data-testid="recs-heading">{recs ? sourceLabel[recs.source] : "Recommendations"}</h2>
           {recs && (
             <p className="muted small">
-              Games most similar to the {recs.wishlist_size} in your wishlist (item-to-item neighbours from review data).
+              {recs.wishlist_size === 1
+                ? "Picked for the game in your wishlist, from what other people who reviewed it also reviewed."
+                : `Picked for the ${recs.wishlist_size} games in your wishlist, from what other people who reviewed them also reviewed.`}
             </p>
           )}
           {recs && <ItemList items={recs.items} testId="recs" />}
