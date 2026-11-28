@@ -18,6 +18,8 @@ TRAINING only (no positive label to learn from; counted). They stay in every
 evaluation, where they score 0, and the answer is never forced into the
 candidates.
 """
+import inspect
+
 import numpy as np
 import pandas as pd
 
@@ -144,9 +146,16 @@ def fit_ranker(train_set: pd.DataFrame, stop_set: pd.DataFrame, params: dict, se
 
     model = lgb.LGBMRanker(objective="lambdarank", n_estimators=1000, learning_rate=0.05,
                            random_state=seed, verbose=-1, **params)
-    model.fit(train_set[FEATURES], train_set["label"],
-              group=train_set.groupby("userId", sort=False).size().to_numpy(),
-              eval_set=[(stop_set[FEATURES], stop_set["label"])],
-              eval_group=[stop_set.groupby("userId", sort=False).size().to_numpy()],
-              eval_at=[10], callbacks=[lgb.early_stopping(50, verbose=False)])
+    group = train_set.groupby("userId", sort=False).size().to_numpy()
+    eval_group = [stop_set.groupby("userId", sort=False).size().to_numpy()]
+    callbacks = [lgb.early_stopping(50, verbose=False)]
+    # newer LightGBM renamed eval_set to eval_X / eval_y; support both
+    if "eval_X" in inspect.signature(model.fit).parameters:
+        model.fit(train_set[FEATURES], train_set["label"], group=group,
+                  eval_X=[stop_set[FEATURES]], eval_y=[stop_set["label"]], eval_group=eval_group,
+                  eval_at=[10], callbacks=callbacks)
+    else:
+        model.fit(train_set[FEATURES], train_set["label"], group=group,
+                  eval_set=[(stop_set[FEATURES], stop_set["label"])], eval_group=eval_group,
+                  eval_at=[10], callbacks=callbacks)
     return model

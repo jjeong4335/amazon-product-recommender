@@ -98,7 +98,7 @@ def test_ranker_plumbing_with_a_stub_lightgbm(parts, monkeypatch):
             self.kw = kw
             self.best_iteration_ = 1
 
-        def fit(self, X, y, group, eval_set, eval_group, eval_at, callbacks):
+        def fit(self, X, y, group, eval_set, eval_group, eval_at, callbacks):  # old-style signature
             assert list(X.columns) == rk.FEATURES and len(X) == group.sum()
             assert y.groupby(np.repeat(np.arange(len(group)), group)).max().min() == 1  # every group has a positive
             fits.append(len(group))
