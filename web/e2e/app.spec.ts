@@ -55,13 +55,6 @@ test("search by meaning, narrowed by filters, and filters without a query", asyn
   await expect(page.getByTestId("similar").getByTestId("item-card").first()).toBeVisible();
 });
 
-test(t))).toBeTruthy();
-
-  await top3.first().click();
-  await expect(page.getByTestId("item-title")).toHaveText(titles[0]);
-  await expect(page.getByTestId("similar").getByTestId("item-card").first()).toBeVisible();
-});
-
 test("sign up, save a game, get recommendations from the wishlist", async ({ page }) => {
   await page.goto("/wishlist");
   await expect(page).toHaveURL(/\/login\?next=%2Fwishlist|\/login\?next=\/wishlist/);  // signed-out users are sent to sign in
