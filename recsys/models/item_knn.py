@@ -38,7 +38,9 @@ class ItemKNN(Recommender):
                 continue
             idx, data = m.indices[start:end], m.data[start:end]
             keep = np.argsort(-data)[:n]
-            rows.extend([i] * len(keep)); cols.extend(idx[keep]); vals.extend(data[keep])
+            rows.extend([i] * len(keep))
+            cols.extend(idx[keep])
+            vals.extend(data[keep])
         return sparse.csr_matrix((vals, (rows, cols)), shape=m.shape)
 
     def scores(self, user_rows):

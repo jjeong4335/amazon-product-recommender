@@ -280,7 +280,9 @@ def write_als_tuning(rep: dict, split: str):
         axes[1].plot(g["factors"], g[f"valid_{SELECT_BY}"], marker="o", label=lab)
         axes[2].plot(g["factors"], g[f"valid_recall@{K}"], marker="o", label=lab)
     for ax, t in zip(axes, ["train reconstruction loss", f"valid NDCG@{K}", f"valid Recall@{K}"]):
-        ax.set_title(t); ax.set_xlabel("factors"); ax.set_xscale("log", base=2)
+        ax.set_title(t)
+        ax.set_xlabel("factors")
+        ax.set_xscale("log", base=2)
     axes[0].legend(fontsize=7)
     fig.suptitle(f"ALS settings ({split} split): lower train loss with flat or falling valid metrics = overfitting (loss only comparable within the same reg and alpha)")
     fig.tight_layout()
