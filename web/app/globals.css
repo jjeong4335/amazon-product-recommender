@@ -156,11 +156,17 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
 .rating-line .stars { font-size: 1rem; }
 
 /* search filters */
-.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 22px; margin-top: 14px;
-  padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; align-items: end; }
-.filters .range input { width: 100%; accent-color: var(--score); }
-.filters .range strong { color: var(--ink); font-weight: 600; }
-.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
-.filters select { font: inherit; font-size: 0.95rem; padding: 8px 10px; min-width: 9.5rem; border: 1px solid var(--line);
-  border-radius: 6px; background: var(--panel); color: var(--ink); }
-.filters .link { padding-bottom: 9px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.chip { height: 30px; padding: 0 12px; border-radius: 999px; font-size: 0.85rem; font-weight: 500;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.chip.on { background: #eef0fb; border-color: #c9cff3; color: #2a37a0; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px 32px; margin-top: 12px;
+  padding: 16px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.filter-label { margin: 0 0 8px; font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.filter-label strong { color: var(--ink); font-weight: 600; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill, .pill-select { height: 30px; padding: 0 12px; border-radius: 999px; font: inherit; font-size: 0.85rem; font-weight: 500;
+  border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.pill.on { background: #eef0fb; border-color: #c9cff3; color: #2a37a0; }
+.range { display: block; }
+.range input { width: 100%; height: 4px; accent-color: #3446c7; margin: 10px 0 0; }

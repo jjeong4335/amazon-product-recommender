@@ -38,14 +38,14 @@ test("search by meaning, narrowed by filters, and filters without a query", asyn
 
   // the same query within one platform: only that platform's products
   await page.getByTestId("filters-toggle").click();
-  await page.getByTestId("filter-system").selectOption("PlayStation 5");
+  await page.getByTestId("system-PlayStation 5").click();
   await expect(titles.first()).toContainText("Adventure Quest");
   for (const t of await titles.allTextContents()) expect(t).toContain("Adventure Quest");
 
   // filters alone: accessories rated 4.5 stars and up
   await page.getByTestId("filters-clear").click();
-  await page.getByTestId("filter-kind").selectOption("accessory");
-  await page.getByTestId("filter-rating").fill("4.5");
+  await page.getByTestId("kind-accessory").click();
+  await page.getByTestId("rating-4.5").click();
   await expect(titles.first()).toBeVisible();
   for (const t of await titles.allTextContents()) expect(t).not.toMatch(/Adventure Quest|Racing$/);
   for (const s of await page.getByTestId("search-results").getByTestId("stars").allTextContents())

@@ -68,8 +68,14 @@ export default function SearchPage() {
     };
   }, [submitted, filters, active]);
 
-  const set = (key: keyof Filters) => (e: React.ChangeEvent<HTMLSelectElement>) =>
-    setFilters({ ...filters, [key]: e.target.value });
+  const toggle = (key: keyof Filters, v: string) => setFilters({ ...filters, [key]: filters[key] === v ? "" : v });
+  const chips: [keyof Filters, string][] = [
+    ["system", filters.system],
+    ["kind", KINDS.find(([v]) => v === filters.kind)?.[1] ?? ""],
+    ["rated_max", filters.rated_max && `Up to ${filters.rated_max}`],
+    ["year_min", filters.year_min && `${filters.year_min} or later`],
+    ["rating_min", filters.rating_min && `★ ${filters.rating_min}+`],
+  ].filter(([, l]) => l) as [keyof Filters, string][];
 
   const current = facets?.systems.filter((s) => !s.older) ?? [];
   const older = facets?.systems.filter((s) => s.older) ?? [];
@@ -85,57 +91,68 @@ export default function SearchPage() {
           <button type="submit" disabled={loading} data-testid="search-submit">Search</button>
           <button type="button" className="secondary" aria-expanded={open} aria-controls="filter-panel"
                   onClick={() => setOpen(!open)} data-testid="filters-toggle">
-            Filters{nActive > 0 ? ` (${nActive})` : ""}
+            Filters{nActive > 0 ? ` · ${nActive}` : ""}
           </button>
         </form>
 
+        {nActive > 0 && (
+          <div className="chips" data-testid="active-filters">
+            {chips.map(([key, label]) => (
+              <button key={key} type="button" className="chip on" onClick={() => setFilters({ ...filters, [key]: "" })}
+                      aria-label={`Remove filter ${label}`}>
+                {label} <span aria-hidden>×</span>
+              </button>
+            ))}
+            <button type="button" className="link" data-testid="filters-clear"
+                    onClick={() => { setFilters(NONE); setQ(""); setSubmitted(""); }}>Clear all</button>
+          </div>
+        )}
         {open && (
           <div className="filters" id="filter-panel" data-testid="filters">
-            <label>Platform
-              <select value={filters.system} onChange={set("system")} data-testid="filter-system">
-                <option value="">Any</option>
-                {current.length > 0 && (
-                  <optgroup label="Current">
-                    {current.map((s) => <option key={s.system} value={s.system}>{s.system}</option>)}
-                  </optgroup>
-                )}
+            <div>
+              <p className="filter-label">Platform</p>
+              <div className="pills">
+                {current.map((x) => (
+                  <Pill key={x.system} on={filters.system === x.system} testId={`system-${x.system}`}
+                        onClick={() => toggle("system", x.system)}>{x.system}</Pill>
+                ))}
                 {older.length > 0 && (
-                  <optgroup label="Older systems">
-                    {older.map((s) => <option key={s.system} value={s.system}>{s.system}</option>)}
-                  </optgroup>
+                  <select className="pill-select" value={older.some((x) => x.system === filters.system) ? filters.system : ""}
+                          onChange={(e) => setFilters({ ...filters, system: e.target.value })} aria-label="Older systems">
+                    <option value="">Older systems</option>
+                    {older.map((x) => <option key={x.system} value={x.system}>{x.system}</option>)}
+                  </select>
                 )}
-              </select>
-            </label>
-            <label>Type
-              <select value={filters.kind} onChange={set("kind")} data-testid="filter-kind">
-                <option value="">Any</option>
-                {KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            </label>
+              </div>
+            </div>
+            <div>
+              <p className="filter-label">Type</p>
+              <div className="pills">
+                {KINDS.map(([v, l]) => (
+                  <Pill key={v} on={filters.kind === v} testId={`kind-${v}`} onClick={() => toggle("kind", v)}>{l}</Pill>
+                ))}
+              </div>
+            </div>
             <label className="range">
-              <span>Age rating: <strong>{filters.rated_max ? `up to ${filters.rated_max}` : "any"}</strong></span>
+              <span className="filter-label">Age rating up to: <strong>{filters.rated_max || "any"}</strong></span>
               <input type="range" min={0} max={AGES.length} step={1} data-testid="filter-age"
                      value={filters.rated_max ? AGES.indexOf(filters.rated_max) : AGES.length}
                      onChange={(e) => { const i = +e.target.value; setFilters({ ...filters, rated_max: i >= AGES.length ? "" : AGES[i] }); }} />
             </label>
             <label className="range">
-              <span>Released: <strong>{filters.year_min ? `${filters.year_min} or later` : "any time"}</strong></span>
+              <span className="filter-label">Released: <strong>{filters.year_min ? `${filters.year_min} or later` : "any time"}</strong></span>
               <input type="range" min={YEAR_FROM - 1} max={YEAR_TO} step={1} data-testid="filter-year"
                      value={filters.year_min || YEAR_FROM - 1}
                      onChange={(e) => { const y = +e.target.value; setFilters({ ...filters, year_min: y < YEAR_FROM ? "" : String(y) }); }} />
             </label>
-            <label className="range">
-              <span>Rating: <strong>{filters.rating_min ? `${filters.rating_min} stars and up` : "any"}</strong></span>
-              <input type="range" min={0} max={5} step={0.5} data-testid="filter-rating"
-                     value={filters.rating_min || 0}
-                     onChange={(e) => { const r = +e.target.value; setFilters({ ...filters, rating_min: r < 1 ? "" : String(r) }); }} />
-            </label>
-            {active && (
-              <button type="button" className="link" data-testid="filters-clear"
-                      onClick={() => { setFilters(NONE); setQ(""); setSubmitted(""); }}>
-                Clear all
-              </button>
-            )}
+            <div>
+              <p className="filter-label">Rating</p>
+              <div className="pills">
+                {[["4", "★ 4+"], ["4.5", "★ 4.5+"]].map(([v, l]) => (
+                  <Pill key={v} on={filters.rating_min === v} testId={`rating-${v}`} onClick={() => toggle("rating_min", v)}>{l}</Pill>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </section>
@@ -157,5 +174,13 @@ export default function SearchPage() {
         </section>
       )}
     </>
+  );
+}
+
+function Pill({ on, onClick, testId, children }: { on: boolean; onClick: () => void; testId: string; children: React.ReactNode }) {
+  return (
+    <button type="button" className={on ? "pill on" : "pill"} aria-pressed={on} onClick={onClick} data-testid={testId}>
+      {children}
+    </button>
   );
 }
