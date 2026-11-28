@@ -13,6 +13,7 @@ from serving.auth import DUMMY_HASH, Unauthorized, hash_password, verify_passwor
 MAX_K = 100
 MAX_WISHLIST = 200
 SEARCH_MODES = ("keyword", "semantic", "hybrid")
+TRENDING_KINDS = ("game", "hardware")
 HYBRID_DEPTH, RRF_K = 50, 60
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -21,6 +22,7 @@ class Repository(Protocol):
     def active_version(self) -> str | None: ...
     def recommendations(self, version: str, user_id: str, k: int) -> list[dict]: ...
     def fallback(self, version: str, k: int) -> list[dict]: ...
+    def trending(self, version: str, kind: str, k: int) -> list[dict]: ...
     def neighbors(self, version: str, item_id: str, k: int) -> list[dict] | None: ...
     def search(self, query: str, k: int, any_term: bool = False) -> list[dict]: ...
     def semantic_search(self, vector: list[float], k: int) -> list[dict]: ...
@@ -104,11 +106,15 @@ class Service:
             raise NotFound(f"unknown item {item_id}")
         return row
 
-    def popular(self, k: int = 10) -> dict:
-        """The cold-start list on its own (most reviewed recently), for visitors who are not signed in."""
+    def popular(self, k: int = 10, kind: str | None = None) -> dict:
+        """Most reviewed recently, for visitors who are not signed in. kind=None is the cold-start
+        list as evaluated (every product); "game" / "hardware" is the same ranking within one group."""
         k = check_k(k)
+        if kind not in (None, *TRENDING_KINDS):
+            raise ValueError(f"kind must be one of {', '.join(TRENDING_KINDS)}")
         v = self._version()
-        return {"model_version": v, "source": "fallback_cold_start", "items": self.repo.fallback(v, k)}
+        items = self.repo.fallback(v, k) if kind is None else self.repo.trending(v, kind, k)
+        return {"model_version": v, "source": "fallback_cold_start", "kind": kind, "items": items}
 
     def similar(self, item_id: str, k: int = 10) -> dict:
         k = check_k(k)

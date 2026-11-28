@@ -64,8 +64,9 @@ def item(item_id: str, svc: Service = Depends(get_service)):
 
 
 @app.get("/popular")
-def popular(k: int = Query(10, ge=1, le=MAX_K), svc: Service = Depends(get_service)):
-    return _call(svc.popular, k)
+def popular(k: int = Query(10, ge=1, le=MAX_K), kind: str | None = Query(None, pattern="^(game|hardware)$"),
+            svc: Service = Depends(get_service)):
+    return _call(svc.popular, k, kind)
 
 
 @app.get("/similar/{item_id}")

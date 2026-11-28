@@ -29,6 +29,9 @@ class FakeRepo:
     def ping(self):
         return self.db_up
 
+    def trending(self, version, kind, k):
+        return [{"rank": r, "item_id": f"{kind}{r}"} for r in range(1, 101)][:k]
+
     def item(self, item_id):
         return {"item_id": item_id, "title": f"Title {item_id}"} if item_id in ("i1", "i2") else None
 
@@ -77,3 +80,6 @@ def test_item_detail_and_popular():
         svc.item("nope")
     p = svc.popular(3)
     assert p["source"] == "fallback_cold_start" and [x["item_id"] for x in p["items"]] == ["hot1", "hot2", "hot3"]
+    assert [x["item_id"] for x in svc.popular(2, "game")["items"]] == ["game1", "game2"]
+    with pytest.raises(ValueError):
+        svc.popular(2, "toys")

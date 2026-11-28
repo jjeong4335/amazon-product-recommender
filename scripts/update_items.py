@@ -1,0 +1,48 @@
+"""Refresh item metadata in an already-loaded serving database, without retraining:
+image_url and kind (game / console / accessory / other) from the metadata file, and
+the per-group trending lists for the active model version from the interactions.
+
+    DATABASE_URL=postgresql://recsys:recsys@localhost:5432/recsys python scripts/update_items.py
+"""
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+import pandas as pd
+import psycopg
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+from recsys import data_amazon as da  # noqa: E402
+
+
+def main():
+    spec = importlib.util.spec_from_file_location("export_serving", REPO / "scripts" / "export_serving.py")
+    ex = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ex)
+    parts = da.load_split("timestamp", da.CATEGORY)
+    all_df = pd.concat(parts.values(), ignore_index=True)
+    meta = da.load_meta(da.CATEGORY, items=set(all_df["itemId"]))
+    meta["kind"] = meta["categories"].map(da.item_kind)
+    trending = ex.build_trending(all_df, meta.set_index("itemId")["kind"])
+    with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
+        cur.execute((REPO / "sql" / "schema.sql").read_text())          # adds new columns / tables if missing
+        version = cur.execute("SELECT version FROM model_versions WHERE is_active").fetchone()[0]
+        cur.execute("CREATE TEMP TABLE upd (item_id TEXT, image_url TEXT, kind TEXT) ON COMMIT DROP")
+        with cur.copy("COPY upd (item_id, image_url, kind) FROM STDIN") as cp:
+            for row in meta.itertuples(index=False):
+                cp.write_row((row.itemId, row.image_url, row.kind))
+        cur.execute("""UPDATE items SET image_url = upd.image_url, kind = upd.kind
+                       FROM upd WHERE items.item_id = upd.item_id""")
+        n = cur.rowcount
+        cur.execute("DELETE FROM trending WHERE model_version = %s", (version,))
+        ex.copy_rows(cur, "trending", ["model_version", "kind", "rank", "item_id"], trending.assign(model_version=version))
+        kinds = dict(cur.execute("SELECT kind, count(*) FROM items GROUP BY kind").fetchall())
+        conn.commit()
+    print(f"updated {n:,} items {kinds}; trending for {version}: "
+          f"{trending.groupby('kind').size().to_dict()}")
+
+
+if __name__ == "__main__":
+    main()

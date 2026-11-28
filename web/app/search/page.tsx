@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ItemList, Status } from "@/components/ItemList";
+import { Trending } from "@/components/Trending";
 import { api, sourceLabel, type Item, type RecList, type SearchMode } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -24,7 +25,8 @@ export default function SearchPage() {
   useEffect(() => {
     if (!ready) return;
     setRecs(null);
-    api<RecList>(signedIn ? "/me/recommendations?k=10" : "/popular?k=10")
+    if (!signedIn) return;
+    api<RecList>("/me/recommendations?k=10")
       .then(setRecs)
       .catch((e) => setRecsError(e.message));
   }, [ready, signedIn]);
@@ -83,14 +85,15 @@ export default function SearchPage() {
         </section>
       )}
 
-      <section>
-        <h2 data-testid="recs-heading">{recs ? sourceLabel[recs.source] : signedIn ? "Picked for you" : "Trending now"}</h2>
-        {recs?.source === "fallback_cold_start" && signedIn && (
-          <p className="muted">Add games to your wishlist and this list becomes yours.</p>
-        )}
-        <Status loading={!recs && !recsError} error={recsError} />
-        {recs && <ItemList items={recs.items} testId="recs" />}
-      </section>
+      {ready && (!signedIn || recs?.source === "fallback_cold_start") ? (
+        <Trending note={signedIn ? "Add games to your wishlist and you get your own list here." : undefined} />
+      ) : (
+        <section>
+          <h2 data-testid="recs-heading">{recs ? sourceLabel[recs.source] : "Picked for you"}</h2>
+          <Status loading={!recs && !recsError} error={recsError} />
+          {recs && <ItemList items={recs.items} testId="recs" />}
+        </section>
+      )}
     </>
   );
 }

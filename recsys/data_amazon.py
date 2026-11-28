@@ -96,6 +96,24 @@ def _as_price(x) -> float | None:
         return None
 
 
+KINDS = ("game", "console", "accessory", "other")
+
+
+def item_kind(categories) -> str:
+    """game / console / accessory / other, from the category path.
+    The Video_Games category also holds hardware: in the last 180 days of the
+    timestamp split, 83 of the 100 most reviewed products are accessories."""
+    path = list(categories) if isinstance(categories, (list, tuple)) else []
+    s = set(path)
+    if "Games" in s or "Digital Games" in s or (len(path) > 1 and "Digital Content" in path[1]):
+        return "game"
+    if "Consoles" in s:
+        return "console"
+    if "Accessories" in s or "Virtual Reality" in s:
+        return "accessory"
+    return "other"
+
+
 def main_image(images) -> str | None:
     """URL of the product's main image (Amazon CDN), or None."""
     if not isinstance(images, list):

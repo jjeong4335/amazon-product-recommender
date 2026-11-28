@@ -61,8 +61,9 @@ def main():
     df = interactions(items)
     params = {"neighbors": 20, "shrink": 2}
     t_items, recs, nb, fb = ex.build_tables(df, items, "item_knn", params, k=20)
+    trending = ex.build_trending(df, t_items.set_index("item_id")["kind"])
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        v = ex.load(conn, t_items, recs, nb, fb, "item_knn", params, {}, None)
+        v = ex.load(conn, t_items, recs, nb, fb, "item_knn", params, {}, None, trending)
     print(f"seeded {v}: {len(t_items)} items, {df['userId'].nunique()} users, {len(nb)} neighbours")
 
 

@@ -23,9 +23,11 @@ CREATE TABLE IF NOT EXISTS items (
     platform       TEXT,                           -- second-level category, e.g. "PlayStation 4"
     price          NUMERIC(10, 2),
     image_url      TEXT,                           -- main product image on Amazon's CDN
+    kind           TEXT,                           -- game, console, accessory, other (recsys.data_amazon.item_kind)
     search         TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', coalesce(title, ''))) STORED
 );
 ALTER TABLE items ADD COLUMN IF NOT EXISTS image_url TEXT;   -- databases created before the column existed
+ALTER TABLE items ADD COLUMN IF NOT EXISTS kind TEXT;
 CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (search);
 
 CREATE TABLE IF NOT EXISTS recommendations (
@@ -77,3 +79,13 @@ CREATE TABLE IF NOT EXISTS item_embeddings (
 );
 -- approximate nearest neighbours on cosine distance
 CREATE INDEX IF NOT EXISTS item_embeddings_hnsw ON item_embeddings USING hnsw (embedding vector_cosine_ops);
+
+-- what the site shows as "trending", per product group (game / hardware). The same recency
+-- popularity as the fallback list, filtered by kind; the fallback list itself (evaluated) is unchanged.
+CREATE TABLE IF NOT EXISTS trending (
+    model_version  TEXT NOT NULL REFERENCES model_versions (version) ON DELETE CASCADE,
+    kind           TEXT NOT NULL,                   -- game | hardware (console + accessory)
+    rank           SMALLINT NOT NULL CHECK (rank >= 1),
+    item_id        TEXT NOT NULL REFERENCES items (item_id),
+    PRIMARY KEY (model_version, kind, rank)
+);

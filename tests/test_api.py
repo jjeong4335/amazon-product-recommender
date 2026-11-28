@@ -27,6 +27,8 @@ def test_status_codes(client):
     assert client.get("/items/i1").json()["title"] == "Title i1"
     assert client.get("/items/nope").status_code == 404
     assert len(client.get("/popular?k=4").json()["items"]) == 4
+    assert client.get("/popular?k=2&kind=game").json()["items"][0]["item_id"] == "game1"
+    assert client.get("/popular?kind=toys").status_code == 422
 
 
 def test_not_ready_is_503():

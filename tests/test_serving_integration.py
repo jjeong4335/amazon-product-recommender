@@ -26,13 +26,15 @@ def _export_module():
 def loaded_db(synthetic):
     ex = _export_module()
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        conn.execute("DROP TABLE IF EXISTS item_embeddings, wishlist, users, fallback, item_neighbors, recommendations, items, model_versions CASCADE")
+        conn.execute("DROP TABLE IF EXISTS trending, item_embeddings, wishlist, users, fallback, item_neighbors, recommendations, items, model_versions CASCADE")
         conn.commit()
         items, recs, nb, fb = ex.build_tables(synthetic, None, "item_knn", {"neighbors": 20, "shrink": 5}, k=10)
         items["title"] = ["Zelda Breath " + i if n % 2 else "Mario Kart " + i for n, i in enumerate(items["item_id"])]
         items.loc[0, "title"] = ""          # real data has products with no title (NOT NULL column)
+        items["kind"] = ["game" if n % 3 else "accessory" for n in range(len(items))]
+        trending = ex.build_trending(synthetic, items.set_index("item_id")["kind"])
         v1 = ex.load(conn, items, recs, nb, fb, "item_knn", {}, {})
-        v2 = ex.load(conn, items, recs, nb, fb, "item_knn", {}, {})    # reload: new version, old kept
+        v2 = ex.load(conn, items, recs, nb, fb, "item_knn", {}, {}, None, trending)    # reload: new version, old kept
     return v1, v2, recs
 
 
@@ -53,6 +55,9 @@ def test_load_and_query(loaded_db):
     assert len(svc.similar(recs["item_id"].iloc[0], 5)["items"]) <= 5
     some = recs["item_id"].iloc[0]
     assert svc.item(some)["item_id"] == some and len(svc.popular(3)["items"]) == 3
+    kinds = {r["item_id"]: r["kind"] for r in svc.repo._all("SELECT item_id, kind FROM items", ())}
+    assert {kinds[x["item_id"]] for x in svc.popular(10, "game")["items"]} == {"game"}
+    assert {kinds[x["item_id"]] for x in svc.popular(10, "hardware")["items"]} == {"accessory"}
 
 
 def test_wishlist_against_postgres(loaded_db):

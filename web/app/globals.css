@@ -131,3 +131,8 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
   .cover-hero { width: 180px; }
   .shelf { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* product-group tabs on the trending list */
+.tabs { display: flex; gap: 6px; margin: 4px 0 16px; }
+.tab { background: transparent; color: var(--muted); border: 2px solid var(--line); padding: 6px 14px; font-weight: 600; }
+.tab.on { color: var(--ink); border-color: var(--ink); background: var(--panel); }

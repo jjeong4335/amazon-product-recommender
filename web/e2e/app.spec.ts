@@ -20,7 +20,13 @@ test("the landing page shows the measured results and leads to the demo", async 
 test("visitors see trending games", async ({ page }) => {
   await page.goto("/search");
   await expect(page.getByTestId("recs-heading")).toHaveText("Trending now");
-  await expect(page.getByTestId("recs").getByTestId("item-card")).toHaveCount(10);
+  const cards = page.getByTestId("recs").getByTestId("item-card");
+  await expect(cards).toHaveCount(10);
+  // games and hardware are separate lists
+  for (const t of await cards.locator(".item-title").allTextContents()) expect(t).toMatch(/Adventure Quest|Racing/);
+  await page.getByTestId("tab-hardware").click();
+  await expect(cards.first()).toContainText(/Keyboard|Mouse|Headset|Dock|Wheel|Pad|Stick|Controller/);
+  for (const t of await cards.locator(".item-title").allTextContents()) expect(t).not.toMatch(/Adventure Quest|Racing$/);
 });
 
 test("search by meaning finds what exact words miss, and opens a product", async ({ page }) => {

@@ -114,3 +114,17 @@ def test_main_image_prefers_main_variant_and_https():
                           {"variant": "MAIN", "large": "https://x/main.jpg"}]) == "https://x/main.jpg"
     assert da.main_image([{"variant": "MAIN", "large": None, "hi_res": "https://x/hi.jpg"}]) == "https://x/hi.jpg"
     assert da.main_image(None) is None and da.main_image([{"large": "http://insecure"}]) is None
+
+
+@pytest.mark.parametrize("path, kind", [
+    (["Video Games", "PlayStation 4", "Games"], "game"),
+    (["Video Games", "PlayStation Digital Content", "Games"], "game"),
+    (["Video Games", "Nintendo Switch", "Consoles"], "console"),
+    (["Video Games", "PC", "Accessories", "Gaming Mice"], "accessory"),
+    (["Video Games", "PC", "Virtual Reality", "Headsets"], "accessory"),
+    (["Video Games", "Online Game Services"], "other"),
+    ([], "other"),
+    (None, "other"),
+])
+def test_item_kind(path, kind):
+    assert da.item_kind(path) == kind

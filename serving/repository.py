@@ -34,6 +34,12 @@ class PostgresRepository:
                FROM fallback f JOIN items i USING (item_id)
                WHERE f.model_version = %s AND f.rank <= %s ORDER BY f.rank""", (version, k))
 
+    def trending(self, version, kind, k):
+        return self._all(
+            """SELECT t.rank, t.item_id, i.title, i.platform, i.image_url
+               FROM trending t JOIN items i USING (item_id)
+               WHERE t.model_version = %s AND t.kind = %s AND t.rank <= %s ORDER BY t.rank""", (version, kind, k))
+
     def neighbors(self, version, item_id, k):
         known = self._all("SELECT 1 FROM items WHERE item_id = %s", (item_id,))
         if not known:

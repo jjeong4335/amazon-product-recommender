@@ -115,6 +115,7 @@ cd web && npm install && npm run typecheck                   # web app; e2e: npm
 - Reviews ≠ purchases: an interaction means the user reviewed the item.
 - Cold start: on the time split most test rows involve a new user or item; they are excluded from the CF evaluation and served the recency fallback.
 - Popularity bias: RecentPopular's top 10 covers 0.07% of the catalogue.
+- The Video_Games category is mostly hardware in recent reviews: of the 100 products most reviewed in the last 180 days, 83 are accessories, 3 consoles and 5 games. So the strong recency baseline largely predicts which accessories people review next. The site splits its "trending" list into games and hardware (`recsys.data_amazon.item_kind`, from the category path). The evaluated fallback list is unchanged.
 - Search queries are built from the metadata, not taken from real users' search logs. Category labels are noisy (an item can fit a sibling category), so precision@10 understates all methods equally.
 - Item metadata is a 2023 snapshot; titles and categories are assumed not to change over time.
 
