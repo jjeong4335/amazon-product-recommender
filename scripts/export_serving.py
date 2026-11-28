@@ -35,10 +35,13 @@ def best_params(model: str, split: str = "timestamp") -> tuple[dict, dict]:
 
 
 def copy_rows(cur, table: str, cols: list[str], df: pd.DataFrame):
+    # missing values are written as \N and read back as NULL; an empty string stays ''.
+    # (CSV COPY's default turns an empty field into NULL, which breaks NOT NULL columns
+    # such as items.title for products with no title.)
     buf = io.StringIO()
-    df[cols].to_csv(buf, index=False, header=False)
+    df[cols].to_csv(buf, index=False, header=False, na_rep="\\N")
     buf.seek(0)
-    with cur.copy(f"COPY {table} ({', '.join(cols)}) FROM STDIN WITH (FORMAT csv)") as cp:
+    with cur.copy(f"COPY {table} ({', '.join(cols)}) FROM STDIN WITH (FORMAT csv, NULL '\\N')") as cp:
         cp.write(buf.read())
 
 

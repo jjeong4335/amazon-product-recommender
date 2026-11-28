@@ -30,6 +30,7 @@ def loaded_db(synthetic):
         conn.commit()
         items, recs, nb, fb = ex.build_tables(synthetic, None, "item_knn", {"neighbors": 20, "shrink": 5}, k=10)
         items["title"] = ["Zelda Breath " + i if n % 2 else "Mario Kart " + i for n, i in enumerate(items["item_id"])]
+        items.loc[0, "title"] = ""          # real data has products with no title (NOT NULL column)
         v1 = ex.load(conn, items, recs, nb, fb, "item_knn", {}, {})
         v2 = ex.load(conn, items, recs, nb, fb, "item_knn", {}, {})    # reload: new version, old kept
     return v1, v2, recs
