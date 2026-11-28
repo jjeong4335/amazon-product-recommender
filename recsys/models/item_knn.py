@@ -17,7 +17,7 @@ class ItemKNN(Recommender):
         self.neighbors = neighbors
         self.shrink = shrink
 
-    def _fit(self, train, movies):
+    def _fit(self, train, items):
         x = self.seen.tocsc()                                   # binary: interacted or not
         co = (x.T @ x).tocsr().astype(float)                    # co-occurrence counts
         norms = np.sqrt(np.asarray(x.sum(axis=0)).ravel())

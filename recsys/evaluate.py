@@ -1,11 +1,17 @@
-"""Compare every model on the same time split.
+"""Evaluate every model on an official Amazon Reviews 2023 split.
 
-1. Tune each model's settings on the validation slice (trained on train only).
-2. Retrain the chosen settings on train + validation and score once on test.
-The test slice is touched exactly once per model, so the test numbers aren't tuned.
+    python -m recsys.evaluate --split timestamp        # main (no future leakage)
+    python -m recsys.evaluate --split last_out         # for comparison with papers
+    python -m recsys.evaluate --report                 # rebuild results/results.md only
 
-Run:  python -m recsys.evaluate            (writes results/results.md and .json)
-      python -m recsys.evaluate --quick    (smaller grid)
+Protocol, per split:
+  1. drop valid/test rows whose user or item never appears in the history
+     (cold start; counts are saved)
+  2. tune each model on valid (trained on train)
+  3. retrain the chosen settings on train + valid and score test ONCE
+Relevant = every item the user interacted with (reviewed) in the evaluation
+part that they hadn't already interacted with in the history.
+Writes results/eval_<split>.json and results/results.md.
 """
 import argparse
 import itertools
@@ -13,24 +19,60 @@ import json
 import time
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-from recsys import data
-from recsys.metrics import evaluate
-from recsys.models import ALS, GenrePopular, ItemKNN, Popular
-from recsys.split import relevant_items, time_split
+from recsys import data_amazon as da
+from recsys.env import run_info
+from recsys.metrics import bootstrap_ci, coverage, paired_bootstrap, per_user
+from recsys.models import ALS, ItemKNN, Popular
 
 K = 10
+SEED = 0
+N_BOOT = 1000
+VALID_BOOT = 200   # CIs on valid are only informative; selection uses the mean
+SELECT_BY = f"ndcg@{K}"
 OUT = Path(__file__).resolve().parents[1] / "results"
 
 GRIDS = {
     "popular": (Popular, {}),
-    "genre_popular": (GenrePopular, {}),
-    "item_knn": (ItemKNN, {"neighbors": [20, 50, 100, 200], "shrink": [0, 10, 50]}),
-    "als": (ALS, {"factors": [32, 64, 128], "reg": [0.01, 0.1, 1.0], "alpha": [1, 10, 40]}),
+    "item_knn": (ItemKNN, {"neighbors": [50, 200], "shrink": [10]}),
+    "als": (ALS, {"factors": [32, 64], "reg": [0.1], "alpha": [10]}),   # full grid: stage 3
 }
-QUICK = {"item_knn": {"neighbors": [50, 200], "shrink": [10]},
-         "als": {"factors": [32, 64], "reg": [0.1], "alpha": [10, 40]}}
+# comparisons reported with a paired bootstrap (model A minus model B on the same users)
+PAIRS = [("als", "popular"), ("item_knn", "popular"), ("als", "item_knn")]
+
+
+def relevant_items(part: pd.DataFrame, history: pd.DataFrame) -> tuple[dict, int]:
+    """{user: items in part not already in their history}; also how many users had
+    nothing left (every evaluation item was a repeat)."""
+    seen = history.groupby("userId")["itemId"].agg(set).to_dict()
+    rel, emptied = {}, 0
+    for u, items in part.groupby("userId")["itemId"].agg(set).items():
+        items = items - seen.get(u, set())
+        if items:
+            rel[u] = items
+        else:
+            emptied += 1
+    return rel, emptied
+
+
+def score(model, history: pd.DataFrame, part: pd.DataFrame, n_boot: int = N_BOOT) -> dict:
+    rel, emptied = relevant_items(part, history)
+    t0 = time.perf_counter()
+    recs = model.recommend(list(rel), k=K)
+    ms_per_user = (time.perf_counter() - t0) / max(len(rel), 1) * 1000
+    pu = per_user(recs, rel, K)
+    summary = {}
+    for metric, by_user in pu.items():
+        v = np.array(list(by_user.values()))
+        summary[metric] = {"mean": float(v.mean()) if len(v) else float("nan"),
+                           "ci95": list(bootstrap_ci(v, n_boot, SEED))}
+    summary["coverage"] = coverage(recs, rel, K, len(model.item_ids))
+    summary["ms_per_user"] = ms_per_user
+    summary["users"] = len(rel)
+    summary["users_with_only_repeats"] = emptied
+    return {"summary": summary, "per_user": pu}
 
 
 def grid(params: dict):
@@ -39,74 +81,96 @@ def grid(params: dict):
         yield dict(zip(keys, values))
 
 
-def score(model, history, part, n_items):
-    rel = relevant_items(part, history)
-    t0 = time.perf_counter()
-    recs = model.recommend(list(rel), k=K)
-    ms_per_user = (time.perf_counter() - t0) / max(len(rel), 1) * 1000
-    m = evaluate(recs, rel, K, n_items)
-    m["ms_per_user"] = ms_per_user
-    return m
-
-
-def run(ratings: pd.DataFrame, movies: pd.DataFrame, quick: bool = False, metric: str = f"ndcg@{K}") -> dict:
-    s = time_split(ratings)
-    train_val = pd.concat([s.train, s.val])
-    report = {"split": {
-        "train_ratings": len(s.train), "val_ratings": len(s.val), "test_ratings": len(s.test),
-        "val_cutoff": str(s.val_cutoff), "test_cutoff": str(s.test_cutoff),
-        "cold_users_val": s.cold_users_val, "cold_users_test": s.cold_users_test,
-        "k": K, "selection_metric": metric}, "models": {}}
-
-    for name, (cls, params) in GRIDS.items():
-        params = QUICK.get(name, params) if quick else params
+def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOOT, log=print) -> dict:
+    cold = da.cold_start(parts)
+    p = da.drop_cold(parts)
+    train_valid = pd.concat([p["train"], p["valid"]], ignore_index=True)
+    report = {"run": run_info(SEED), "k": K, "selection_metric": SELECT_BY, "n_boot": n_boot,
+              "cold_start": cold, "models": {}, "paired": {}}
+    per_user_test = {}
+    for name, (cls, params) in grids.items():
         tried = []
-        for p in grid(params) if params else [{}]:
+        for prm in grid(params) if params else [{}]:
             t0 = time.perf_counter()
-            model = cls(**p).fit(s.train, movies)
+            m = cls(**prm).fit(p["train"])
             fit_s = time.perf_counter() - t0
-            m = score(model, s.train, s.val, len(model.item_ids))
-            tried.append({"params": p, "val": m, "fit_seconds": fit_s})
-            print(f"  {name:14s} {p}  val {metric}={m[metric]:.4f}  fit {fit_s:.1f}s")
-        best = max(tried, key=lambda t: t["val"][metric])
-        final = cls(**best["params"]).fit(train_val, movies)
-        test = score(final, train_val, s.test, len(final.item_ids))
-        report["models"][name] = {"best_params": best["params"], "val": best["val"],
-                                  "test": test, "grid_size": len(tried)}
-        print(f"{name:14s} best {best['params']}  test {metric}={test[metric]:.4f}")
+            v = score(m, p["train"], p["valid"], VALID_BOOT)["summary"]
+            tried.append({"params": prm, "valid": v, "fit_seconds": round(fit_s, 2)})
+            log(f"  {name:9s} {prm} valid {SELECT_BY}={v[SELECT_BY]['mean']:.4f} fit {fit_s:.1f}s")
+        best = max(tried, key=lambda t: t["valid"][SELECT_BY]["mean"])
+        final = cls(**best["params"]).fit(train_valid)         # same data range for every model
+        test = score(final, train_valid, p["test"], n_boot)      # the only test evaluation
+        per_user_test[name] = test["per_user"]
+        report["models"][name] = {"best_params": best["params"], "grid": tried, "test": test["summary"]}
+        log(f"{name:9s} best {best['params']} test {SELECT_BY}={test['summary'][SELECT_BY]['mean']:.4f}")
+    for a, b in PAIRS:
+        if a in per_user_test and b in per_user_test:
+            report["paired"][f"{a} - {b}"] = {
+                metric: paired_bootstrap(per_user_test[a][metric], per_user_test[b][metric], n_boot, SEED)
+                for metric in per_user_test[a]}
     return report
 
 
-def to_markdown(rep: dict) -> str:
-    sp = rep["split"]
-    k = sp["k"]
-    cols = [f"precision@{k}", f"recall@{k}", f"ndcg@{k}", f"hit_rate@{k}", "coverage"]
-    lines = [
-        "# Results (test slice, touched once per model)", "",
-        f"Time split: train < {sp['val_cutoff'][:10]} ≤ validation < {sp['test_cutoff'][:10]} ≤ test. "
-        f"{sp['train_ratings']:,} / {sp['val_ratings']:,} / {sp['test_ratings']:,} ratings "
-        f"(warm users only; {sp['cold_users_test']} cold-start test users not scored). "
-        f"Relevant = rated ≥ 4.0 and not seen before. Settings chosen on validation by {sp['selection_metric']}.", "",
-        "| Model | " + " | ".join(cols) + " | users | ms/user | settings |",
-        "|---|" + "---|" * (len(cols) + 3),
-    ]
-    for name, m in rep["models"].items():
-        t = m["test"]
-        lines.append(f"| {name} | " + " | ".join(f"{t[c]:.4f}" for c in cols)
-                     + f" | {t['users']} | {t['ms_per_user']:.2f} | {m['best_params'] or '-'} |")
-    return "\n".join(lines) + "\n"
+def _fmt(cell: dict) -> str:
+    lo, hi = cell["ci95"]
+    return f"{cell['mean']:.4f} [{lo:.4f}, {hi:.4f}]"
+
+
+def results_markdown(reports: dict[str, dict | None]) -> str:
+    lines = ["# Results", "",
+             "Test part of each official split, scored once per model after tuning on valid. "
+             f"Mean [95% bootstrap CI over users]. K = {K}. Interactions are reviews.", ""]
+    for split in da.SPLITS:
+        rep = reports.get(split)
+        lines += [f"## {split}" + (" (main)" if split == "timestamp" else " (comparison with papers)"), ""]
+        if not rep:
+            lines += ["TBD: not run yet (`python -m recsys.evaluate --split " + split + "`).", ""]
+            continue
+        cs = rep["cold_start"]["test"]
+        lines += [f"Run {rep['run']['run_at_utc']} on {rep['run']['cpu_count']} CPUs / {rep['run']['ram_gb']} GB. "
+                  f"Cold start excluded from test: {cs['new_users']:,} new users, {cs['new_items']:,} new items, "
+                  f"{cs['excluded_interactions']:,} rows ({cs['excluded_share']:.1%}). "
+                  f"Users evaluated: {cs['eval_users']:,}.", "",
+                  "| model | Recall@10 | NDCG@10 | coverage | ms/user | settings |", "|---|---|---|---|---|---|"]
+        for name, m in rep["models"].items():
+            t = m["test"]
+            lines.append(f"| {name} | {_fmt(t[f'recall@{K}'])} | {_fmt(t[f'ndcg@{K}'])} | "
+                         f"{t['coverage']:.4f} | {t['ms_per_user']:.2f} | {m['best_params'] or '-'} |")
+        if rep["paired"]:
+            lines += ["", "Paired differences (same users):", "",
+                      "| comparison | ΔRecall@10 | ΔNDCG@10 |", "|---|---|---|"]
+            for pair, d in rep["paired"].items():
+                cells = []
+                for metric in (f"recall@{K}", f"ndcg@{K}"):
+                    x = d[metric]
+                    star = "" if x["significant"] else " (n.s.)"
+                    cells.append(f"{x['mean_diff']:+.4f} [{x['ci95'][0]:+.4f}, {x['ci95'][1]:+.4f}]{star}")
+                lines.append(f"| {pair} | " + " | ".join(cells) + " |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def write_markdown():
+    reports = {}
+    for split in da.SPLITS:
+        f = OUT / f"eval_{split}.json"
+        reports[split] = json.loads(f.read_text()) if f.exists() else None
+    (OUT / "results.md").write_text(results_markdown(reports))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--split", default="timestamp", choices=da.SPLITS)
+    ap.add_argument("--category", default=da.CATEGORY)
+    ap.add_argument("--report", action="store_true", help="only rebuild results.md from saved JSON")
     args = ap.parse_args()
-    ratings, movies = data.load()
-    rep = run(ratings, movies, quick=args.quick)
     OUT.mkdir(exist_ok=True)
-    (OUT / "results.json").write_text(json.dumps(rep, indent=2))
-    (OUT / "results.md").write_text(to_markdown(rep))
-    print(f"\nWrote {OUT / 'results.md'}")
+    if not args.report:
+        rep = run(da.load_split(args.split, args.category))
+        rep["split"], rep["category"] = args.split, args.category
+        (OUT / f"eval_{args.split}.json").write_text(json.dumps(rep, indent=2, default=str))
+    write_markdown()
+    print(f"Wrote {OUT / 'results.md'}")
 
 
 if __name__ == "__main__":

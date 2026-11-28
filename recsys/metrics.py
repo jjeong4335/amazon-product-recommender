@@ -1,9 +1,12 @@
-"""Top-K ranking metrics with binary relevance."""
+"""Top-K ranking metrics (binary relevance) and bootstrap confidence intervals.
+
+Reported: Recall@K and NDCG@K per user, then averaged. Precision@K and hit
+rate are left out of the tables: with the leave-one-out split each user has
+a single relevant item, so P@10 is capped at 0.1 and hit rate equals Recall.
+"""
 import math
 
-
-def precision_at_k(recs: list, relevant: set, k: int) -> float:
-    return sum(1 for i in recs[:k] if i in relevant) / k
+import numpy as np
 
 
 def recall_at_k(recs: list, relevant: set, k: int) -> float:
@@ -16,22 +19,39 @@ def ndcg_at_k(recs: list, relevant: set, k: int) -> float:
     return dcg / ideal if ideal else 0.0
 
 
-def hit_rate_at_k(recs: list, relevant: set, k: int) -> float:
-    return float(any(i in relevant for i in recs[:k]))
+def per_user(all_recs: dict, relevant: dict, k: int) -> dict[str, dict]:
+    """{metric: {user: value}} for every user with relevant items. A user the model
+    returned nothing for scores 0 (never dropped)."""
+    out = {f"recall@{k}": {}, f"ndcg@{k}": {}}
+    for u, rel in relevant.items():
+        recs = all_recs.get(u, [])
+        out[f"recall@{k}"][u] = recall_at_k(recs, rel, k)
+        out[f"ndcg@{k}"][u] = ndcg_at_k(recs, rel, k)
+    return out
 
 
-def evaluate(all_recs: dict, relevant: dict, k: int, n_items: int) -> dict:
-    """Mean of each metric over users that have relevant items, plus catalog coverage
-    (share of the catalog that appears in anyone's top K: low = only blockbusters)."""
-    users = [u for u in relevant if u in all_recs]
-    if not users:
-        return {"users": 0}
-    m = {
-        f"precision@{k}": sum(precision_at_k(all_recs[u], relevant[u], k) for u in users) / len(users),
-        f"recall@{k}": sum(recall_at_k(all_recs[u], relevant[u], k) for u in users) / len(users),
-        f"ndcg@{k}": sum(ndcg_at_k(all_recs[u], relevant[u], k) for u in users) / len(users),
-        f"hit_rate@{k}": sum(hit_rate_at_k(all_recs[u], relevant[u], k) for u in users) / len(users),
-        "coverage": len({i for u in users for i in all_recs[u][:k]}) / n_items,
-        "users": len(users),
-    }
-    return m
+def coverage(all_recs: dict, users, k: int, n_items: int) -> float:
+    """Share of the catalog that appears in anyone's top K (low = only blockbusters)."""
+    return len({i for u in users for i in all_recs.get(u, [])[:k]}) / n_items if n_items else 0.0
+
+
+def bootstrap_ci(values: np.ndarray, n_boot: int = 1000, seed: int = 0, alpha: float = 0.05) -> tuple[float, float]:
+    """Percentile CI of the mean, resampling users with replacement."""
+    values = np.asarray(values, dtype=float)
+    if len(values) == 0:
+        return (float("nan"), float("nan"))
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(values), size=(n_boot, len(values)))
+    means = values[idx].mean(axis=1)
+    return (float(np.quantile(means, alpha / 2)), float(np.quantile(means, 1 - alpha / 2)))
+
+
+def paired_bootstrap(a: dict, b: dict, n_boot: int = 1000, seed: int = 0) -> dict:
+    """Mean of (a - b) over the SAME users and its CI. Two models' separate CIs can
+    overlap even when one is consistently better; resampling the per-user
+    differences answers "is A better than B on these users?" directly."""
+    users = sorted(set(a) & set(b))
+    diff = np.array([a[u] - b[u] for u in users])
+    lo, hi = bootstrap_ci(diff, n_boot, seed)
+    return {"mean_diff": float(diff.mean()) if len(diff) else float("nan"), "ci95": [lo, hi],
+            "users": len(users), "significant": bool(lo > 0 or hi < 0)}

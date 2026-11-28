@@ -69,8 +69,12 @@ def load_split(split: str = "timestamp", category: str = CATEGORY, root: Path = 
             raise FileNotFoundError(f"{src} not found. Run: bash scripts/download_data.sh {category}")
         out[part] = read_split_csv(src)
         if use_cache:
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            out[part].to_parquet(cache, index=False)
+            try:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                out[part].to_parquet(cache, index=False)
+            except ImportError:
+                print("pyarrow not installed: skipping the Parquet cache")
+                use_cache = False
     return out
 
 

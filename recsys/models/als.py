@@ -19,7 +19,7 @@ class ALS(Recommender):
         self.factors, self.reg, self.alpha = factors, reg, alpha
         self.iterations, self.seed = iterations, seed
 
-    def _fit(self, train, movies):
+    def _fit(self, train, items):
         rng = np.random.default_rng(self.seed)
         n_u, n_i = self.ratings.shape
         self.U = rng.normal(0, 0.01, (n_u, self.factors))
