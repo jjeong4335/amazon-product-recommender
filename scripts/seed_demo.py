@@ -68,7 +68,8 @@ def main():
     details = [{"item_id": r.itemId, "description": f"{r.title} is an invented product in the demo catalogue.",
                 "features": ["Demo data for tests"], "release_date": dt.date(2022, 1 + n % 12, 1),
                 "date_source": "release", "rated": "Everyone" if r.group != "accessories" else None,
-                "publisher": "Demo Studio", "manufacturer": "Demo Hardware" if r.group == "accessories" else None}
+                "publisher": "Demo Studio", "manufacturer": "Demo Hardware" if r.group == "accessories" else None,
+                "rating": round(3.6 + (n % 14) / 10, 1), "rating_count": 40 + 37 * n}
                for n, r in enumerate(items.itertuples(index=False))]
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
         v = ex.load(conn, t_items, recs, nb, fb, "item_knn", params, {}, None, trending)

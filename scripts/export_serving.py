@@ -89,6 +89,12 @@ def load_item_info(cur, details: list[dict], stats: pd.DataFrame) -> None:
     with cur.copy(f"COPY item_details ({', '.join(cols)}) FROM STDIN") as cp:
         for d in details:
             cp.write_row([json.dumps(d[c]) if c == "features" else d[c] for c in cols])
+    cur.execute("CREATE TEMP TABLE ratings (item_id TEXT, rating REAL, rating_count INTEGER) ON COMMIT DROP")
+    with cur.copy("COPY ratings (item_id, rating, rating_count) FROM STDIN") as cp:
+        for d in details:
+            cp.write_row((d["item_id"], d.get("rating"), d.get("rating_count")))
+    cur.execute("""UPDATE items SET rating = r.rating, rating_count = r.rating_count
+                   FROM ratings r WHERE items.item_id = r.item_id""")
     with cur.copy("COPY item_stats (item_id, reviews, mean_rating, first_review, last_review) FROM STDIN") as cp:
         for r in stats.itertuples(index=False):
             cp.write_row((r.item_id, int(r.reviews), float(r.mean_rating), r.first_review, r.last_review))

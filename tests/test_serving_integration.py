@@ -64,10 +64,13 @@ def test_load_and_query(loaded_db, synthetic):
     with svc.repo.pool.connection() as conn, conn.cursor() as cur:
         ex.load_item_info(cur, [{"item_id": some, "description": "d", "features": ["a", "b"],
                                  "release_date": dt.date(2020, 5, 1), "date_source": "release", "rated": "Teen",
-                                 "publisher": "P", "manufacturer": None}], item_info.review_stats(synthetic))
+                                 "publisher": "P", "manufacturer": None, "rating": 4.5, "rating_count": 12}],
+                           item_info.review_stats(synthetic))
     page = svc.item(some)
     assert page["features"] == ["a", "b"] and page["release_date"] == dt.date(2020, 5, 1) and page["rated"] == "Teen"
     assert page["reviews"] == int((synthetic["itemId"] == some).sum())
+    assert (page["rating"], page["rating_count"]) == (4.5, 12)
+    assert all("rating" in x for x in svc.popular(5)["items"] + svc.similar(some, 5)["items"])
     other = next(i for i in kinds if i != some)
     assert svc.item(other)["description"] is None and svc.item(other)["features"] == []
     assert {kinds[x["item_id"]] for x in svc.popular(10, "game")["items"]} == {"game"}

@@ -7,6 +7,8 @@ export type Item = {
   main_category?: string | null;
   price?: number | null;
   image_url?: string | null;
+  rating?: number | null; // Amazon star rating (2023 snapshot), display only
+  rating_count?: number | null;
   score?: number | null;
   rank?: number;
   because?: { item_id: string; title?: string | null } | null;

@@ -6,8 +6,9 @@ rating, publisher (store) and manufacturer.
 From the interactions: how many reviews the product has in this dataset, their
 mean rating and the first and last review date.
 
-Amazon's average_rating / rating_number are left out here too: they are a 2023
-snapshot that includes the evaluation period (see data_amazon.load_meta).
+Amazon's star rating (average_rating, rating_number) is read here for display on
+the site only. It is a 2023 snapshot that includes the evaluation period, so it is
+never loaded for the models (see data_amazon.load_meta).
 """
 import datetime as dt
 import json
@@ -32,6 +33,13 @@ def _texts(x) -> list[str]:
     return [t.strip() for t in (x or []) if isinstance(t, str) and t.strip()]
 
 
+def _num(x, cast):
+    try:
+        return cast(float(x))
+    except (TypeError, ValueError):
+        return None
+
+
 def details_from_record(r: dict) -> dict:
     d = r.get("details") if isinstance(r.get("details"), dict) else {}
     released, source = parse_date(d.get("Release date")), "release"
@@ -43,7 +51,8 @@ def details_from_record(r: dict) -> dict:
             "features": _texts(r.get("features"))[:FEATURES_MAX],
             "release_date": released, "date_source": source,
             "rated": (d.get("Rated") or None), "publisher": (r.get("store") or None),
-            "manufacturer": (d.get("Manufacturer") or None)}
+            "manufacturer": (d.get("Manufacturer") or None),
+            "rating": _num(r.get("average_rating"), float), "rating_count": _num(r.get("rating_number"), int)}
 
 
 def read_details(path: Path, items: set[str]) -> list[dict]:

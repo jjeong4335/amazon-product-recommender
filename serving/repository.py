@@ -23,20 +23,20 @@ class PostgresRepository:
 
     def recommendations(self, version, user_id, k):
         return self._all(
-            """SELECT r.rank, r.item_id, i.title, i.platform, i.image_url, r.score
+            """SELECT r.rank, r.item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count, r.score
                FROM recommendations r JOIN items i USING (item_id)
                WHERE r.model_version = %s AND r.user_id = %s AND r.rank <= %s
                ORDER BY r.rank""", (version, user_id, k))
 
     def fallback(self, version, k):
         return self._all(
-            """SELECT f.rank, f.item_id, i.title, i.platform, i.image_url
+            """SELECT f.rank, f.item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count
                FROM fallback f JOIN items i USING (item_id)
                WHERE f.model_version = %s AND f.rank <= %s ORDER BY f.rank""", (version, k))
 
     def trending(self, version, kind, k):
         return self._all(
-            """SELECT t.rank, t.item_id, i.title, i.platform, i.image_url
+            """SELECT t.rank, t.item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count
                FROM trending t JOIN items i USING (item_id)
                WHERE t.model_version = %s AND t.kind = %s AND t.rank <= %s ORDER BY t.rank""", (version, kind, k))
 
@@ -45,7 +45,7 @@ class PostgresRepository:
         if not known:
             return None
         return self._all(
-            """SELECT n.rank, n.neighbor_id AS item_id, i.title, i.platform, i.image_url, n.score
+            """SELECT n.rank, n.neighbor_id AS item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count, n.score
                FROM item_neighbors n JOIN items i ON i.item_id = n.neighbor_id
                WHERE n.model_version = %s AND n.item_id = %s AND n.rank <= %s
                ORDER BY n.rank""", (version, item_id, k))
@@ -57,7 +57,7 @@ class PostgresRepository:
         q = ("replace(plainto_tsquery('english', %s)::text, '&', '|')::tsquery" if any_term
              else "websearch_to_tsquery('english', %s)")
         return self._all(
-            f"""SELECT item_id, title, platform, image_url, ts_rank(search, t.q) AS score
+            f"""SELECT item_id, title, platform, image_url, rating::float8 AS rating, rating_count, ts_rank(search, t.q) AS score
                 FROM items, (SELECT {q} AS q) t
                 WHERE search @@ t.q ORDER BY score DESC, item_id LIMIT %s""", (query, k))
 
@@ -69,7 +69,7 @@ class PostgresRepository:
             if exact:
                 conn.execute("SET LOCAL enable_indexscan = off")
             return conn.execute(
-                """SELECT e.item_id, i.title, i.platform, i.image_url, 1 - (e.embedding <=> %s::vector) AS score
+                """SELECT e.item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count, 1 - (e.embedding <=> %s::vector) AS score
                    FROM item_embeddings e JOIN items i USING (item_id)
                    ORDER BY e.embedding <=> %s::vector LIMIT %s""",
                 (to_pgvector(vector), to_pgvector(vector), k)).fetchall()
@@ -95,6 +95,7 @@ class PostgresRepository:
     def item(self, item_id):
         rows = self._all(
             """SELECT i.item_id, i.title, i.main_category, i.platform, i.price::float8 AS price, i.image_url, i.kind,
+                      i.rating::float8 AS rating, i.rating_count,
                       d.description, coalesce(d.features, '[]'::jsonb) AS features, d.release_date, d.date_source,
                       d.rated, d.publisher, d.manufacturer,
                       s.reviews, s.mean_rating::float8 AS mean_rating, s.first_review, s.last_review
@@ -109,7 +110,7 @@ class PostgresRepository:
 
     def wishlist(self, user_id):
         return self._all(
-            """SELECT w.item_id, i.title, i.platform, i.image_url, w.added_at
+            """SELECT w.item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count, w.added_at
                FROM wishlist w JOIN items i USING (item_id)
                WHERE w.user_id = %s ORDER BY w.added_at DESC, w.item_id""", (user_id,))
 
@@ -124,7 +125,7 @@ class PostgresRepository:
         # one aggregation over the stored neighbour lists (top 20 per item):
         # score(item) = sum of similarities to the wishlist items, wishlist itself excluded
         return self._all(
-            """SELECT n.neighbor_id AS item_id, i.title, i.platform, i.image_url, SUM(n.score::float8) AS score,
+            """SELECT n.neighbor_id AS item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count, SUM(n.score::float8) AS score,
                       -- the saved item that contributes most, shown as "because you saved ..."
                       (array_agg(w.item_id ORDER BY n.score DESC, w.item_id))[1] AS because_id
                FROM wishlist w
@@ -133,7 +134,7 @@ class PostgresRepository:
                WHERE w.user_id = %s
                  AND NOT EXISTS (SELECT 1 FROM wishlist x WHERE x.user_id = w.user_id
                                  AND x.item_id = n.neighbor_id)
-               GROUP BY n.neighbor_id, i.title, i.platform, i.image_url
+               GROUP BY n.neighbor_id, i.title, i.platform, i.image_url, i.rating, i.rating_count
                ORDER BY score DESC, item_id LIMIT %s""", (version, user_id, k))
 
     def ping(self) -> bool:

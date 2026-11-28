@@ -147,3 +147,10 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
 .features li { margin: 4px 0; }
 .description { white-space: pre-line; margin: 0 0 6px; }
 .description.clamped { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Amazon star rating */
+.stars { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.stars > span[aria-hidden] { color: #b7791f; }
+.stars-count { color: var(--muted); }
+.rating-line { margin: 0 0 6px; }
+.rating-line .stars { font-size: 1rem; }

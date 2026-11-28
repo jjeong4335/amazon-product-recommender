@@ -24,10 +24,14 @@ CREATE TABLE IF NOT EXISTS items (
     price          NUMERIC(10, 2),
     image_url      TEXT,                           -- main product image on Amazon's CDN
     kind           TEXT,                           -- game, console, accessory, other (recsys.data_amazon.item_kind)
+    rating         REAL,                           -- Amazon star rating, 2023 snapshot: display only, never a model feature
+    rating_count   INTEGER,
     search         TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', coalesce(title, ''))) STORED
 );
 ALTER TABLE items ADD COLUMN IF NOT EXISTS image_url TEXT;   -- databases created before the column existed
 ALTER TABLE items ADD COLUMN IF NOT EXISTS kind TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS rating REAL;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS rating_count INTEGER;
 CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (search);
 
 CREATE TABLE IF NOT EXISTS recommendations (

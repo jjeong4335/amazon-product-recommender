@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Cover, ItemList, Status } from "@/components/ItemList";
+import { Cover, ItemList, Stars, Status } from "@/components/ItemList";
 import { api, ApiError, type Item, type ItemPage as Product } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -57,6 +57,7 @@ export default function ItemPage() {
         <div className="detail-text">
         <p className="crumbs"><Link href="/search">Search</Link> / {item.platform ?? item.main_category ?? "Product"}</p>
         <h1 data-testid="item-title">{item.title || "Untitled product"}</h1>
+        <p className="rating-line"><Stars item={item} long /></p>
         <p className="muted">
           {[item.platform, item.price != null ? `$${item.price.toFixed(2)}` : null].filter(Boolean).join(", ")}
         </p>

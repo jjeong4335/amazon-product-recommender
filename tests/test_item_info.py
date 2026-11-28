@@ -6,7 +6,7 @@ from recsys import item_info
 
 
 def test_details_from_record():
-    r = {"parent_asin": "A1", "store": "2K", "description": ["  First part.", "Second part. "],
+    r = {"parent_asin": "A1", "store": "2K", "average_rating": "4.3", "rating_number": "223", "description": ["  First part.", "Second part. "],
          "features": ["Fast", "", 3, "Fun"],
          "details": {"Release date": "September 16, 2016", "Rated": "Everyone", "Manufacturer": "2K Games"}}
     d = item_info.details_from_record(r)
@@ -14,6 +14,8 @@ def test_details_from_record():
     assert d["features"] == ["Fast", "Fun"]
     assert (d["release_date"], d["date_source"]) == (dt.date(2016, 9, 16), "release")
     assert (d["rated"], d["publisher"], d["manufacturer"]) == ("Everyone", "2K", "2K Games")
+    assert (d["rating"], d["rating_count"]) == (4.3, 223)
+    assert item_info.details_from_record({"parent_asin": "A9", "average_rating": None})["rating"] is None
 
 
 def test_first_listed_date_is_used_and_marked_when_no_release_date():

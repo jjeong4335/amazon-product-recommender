@@ -22,6 +22,7 @@ test("visitors see trending games", async ({ page }) => {
   await expect(page.getByTestId("recs-heading")).toHaveText("Trending now");
   const cards = page.getByTestId("recs").getByTestId("item-card");
   await expect(cards).toHaveCount(10);
+  await expect(cards.first().getByTestId("stars")).toBeVisible();   // Amazon star rating on every card
   // games and hardware are separate lists
   for (const t of await cards.locator(".item-title").allTextContents()) expect(t).toMatch(/Adventure Quest|Racing/);
   await page.getByTestId("tab-hardware").click();
@@ -59,6 +60,8 @@ test("sign up, save a game, get recommendations from the wishlist", async ({ pag
 
   await page.goto("/item/demo-adv-0");
   await expect(page.getByTestId("item-title")).toHaveText("Sky Ruins Adventure Quest");
+  await expect(page.getByTestId("stars").first()).toContainText("ratings on Amazon (2023)");
+  await expect(page.getByTestId("similar").getByTestId("stars").first()).toBeVisible();
   // product details: listing facts, review numbers from the data, listing text
   await expect(page.getByTestId("facts")).toContainText("Released");
   await expect(page.getByTestId("facts")).toContainText("ESRB rating");
