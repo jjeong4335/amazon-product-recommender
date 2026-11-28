@@ -102,7 +102,7 @@ class PostgresRepository:
         """Filter options with how many products each one has."""
         systems = self._all("""SELECT system, system_older AS older, count(*) AS n FROM items
                                WHERE system IS NOT NULL AND title <> '' GROUP BY system, system_older
-                               HAVING count(*) >= 20 ORDER BY system_older, count(*) DESC""", ())
+                               HAVING count(*) >= 5 ORDER BY system_older, count(*) DESC""", ())
         rated = self._all("""SELECT d.rated, count(*) AS n FROM item_details d JOIN items i USING (item_id)
                              WHERE d.rated IS NOT NULL AND i.kind = 'game' GROUP BY d.rated ORDER BY count(*) DESC""", ())
         kinds = self._all("SELECT kind, count(*) AS n FROM items WHERE kind <> 'other' GROUP BY kind ORDER BY count(*) DESC", ())
