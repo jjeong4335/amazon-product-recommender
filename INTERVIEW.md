@@ -73,7 +73,7 @@ A. Candidate models are trained on train. Valid users are split at random into A
 ## 4. Serving
 
 **Q (validation). How does a request work?**
-A. Recommendations are precomputed offline into PostgreSQL. `/recommend/{user}` is one primary-key lookup on `(model_version, user_id, rank)` joined to item titles. Unknown users get the RecentPopular fallback, marked `fallback_cold_start`.
+A. Recommendations are precomputed offline into PostgreSQL. `/recommend/{user}` is one primary-key lookup on `(model_version, user_id, rank)` joined to item titles. Unknown users get the RecentPopular fallback, marked `fallback_cold_start`. Measured locally: p50 2.17 ms, p95 2.88 ms over 1,000 requests (`results/latency.json`).
 > 메모: 무거운 계산은 오프라인으로, API는 읽기만 해요.
 
 **Q (applied). How do you deploy a new model without breaking requests?**

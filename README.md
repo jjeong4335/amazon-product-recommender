@@ -84,7 +84,8 @@ python scripts/latency.py --requests 1000                      # p50 / p95 -> re
 - Every response carries `model_version`. A new version is loaded and switched to active in one transaction, so readers never see a half-loaded model.
 - `/search` is PostgreSQL full-text search on titles (GIN index).
 - CI runs the API and a schema → load → query test against a real PostgreSQL 16 service.
-- Latency: TBD (`results/latency.json`).
+- Latency (`results/latency.json`): over 1,000 requests to `/recommend` after 50 warm-up requests, 10% of them unknown users, one at a time against the local docker compose stack on an 8-core / 8.6 GB laptop: **p50 2.17 ms, p95 2.88 ms, p99 3.54 ms**. This includes HTTP, FastAPI and one PostgreSQL lookup, not network distance.
+- Loaded version v1 (recent_popular): 1,895,240 precomputed recommendations, 512,230 item neighbours, 25,612 items.
 
 ## Method
 
