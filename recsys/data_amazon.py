@@ -130,6 +130,21 @@ def item_kind(categories, title: str | None = None) -> str:
     return "other"
 
 
+CURRENT_SYSTEMS = ("PlayStation 5", "PlayStation 4", "Xbox Series X & S", "Xbox One", "Nintendo Switch",
+                   "PC", "Mac", "Virtual Reality")
+
+
+def item_system(categories) -> tuple[str | None, bool]:
+    """(system, is_older) for the platform filter. Current systems are the second level of
+    the category path; older ones sit under "Legacy Systems > <family> > <system>"."""
+    path = list(categories) if isinstance(categories, (list, tuple)) else []
+    if len(path) > 1 and path[1] in CURRENT_SYSTEMS:
+        return path[1], False
+    if len(path) > 3 and path[1] == "Legacy Systems":
+        return path[3], True
+    return None, False
+
+
 def main_image(images) -> str | None:
     """URL of the product's main image (Amazon CDN), or None."""
     if not isinstance(images, list):

@@ -29,6 +29,13 @@ class FakeRepo:
     def ping(self):
         return self.db_up
 
+    def browse(self, filters, vector, k):
+        self.last_browse = (filters, vector, k)
+        return [{"item_id": "i1"}][:k]
+
+    def facets(self):
+        return {"systems": [{"system": "PC", "older": False, "n": 3}], "rated": [], "kinds": []}
+
     def trending(self, version, kind, k):
         return [{"rank": r, "item_id": f"{kind}{r}"} for r in range(1, 101)][:k]
 
@@ -71,6 +78,25 @@ def test_unknown_item_is_not_found_and_empty_query_is_rejected():
 def test_health_reports_degraded_when_db_down():
     assert Service(FakeRepo(db_up=False)).health() == {"status": "degraded", "database": False, "model_version": None}
     assert Service(FakeRepo()).health()["status"] == "ok"
+
+
+def test_browse_validates_filters_and_embeds_only_with_a_query():
+    class Emb:
+        def embed(self, texts):
+            return [[0.1, 0.2] for _ in texts]
+    repo = FakeRepo()
+    svc = Service(repo, embedder=Emb())
+    r = svc.browse("", 5, system="PC", rating_min=4.0)
+    assert r["filters"] == {"system": "PC", "rating_min": 4.0} and repo.last_browse[1] is None
+    svc.browse("racing", 5)
+    assert repo.last_browse[1] == [0.1, 0.2]
+    for bad in ({"kind": "toy"}, {"year_min": 1900}, {"rating_min": 6}, {"system": "x" * 61}):
+        with pytest.raises(ValueError):
+            svc.browse("", 5, **bad)
+    with pytest.raises(NotReady):
+        Service(FakeRepo()).browse("racing", 5)                    # a query needs the embedding model
+    assert Service(FakeRepo()).browse("", 5)["items"]              # filters alone don't
+    assert svc.facets()["systems"][0]["system"] == "PC"
 
 
 def test_item_detail_and_popular():

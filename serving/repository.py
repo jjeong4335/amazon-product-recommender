@@ -74,6 +74,40 @@ class PostgresRepository:
                    ORDER BY e.embedding <=> %s::vector LIMIT %s""",
                 (to_pgvector(vector), to_pgvector(vector), k)).fetchall()
 
+    def browse(self, filters: dict, vector, k):
+        """Products matching the filters. With a query vector: nearest titles first, by an exact
+        scan, because an approximate index filtered afterwards can return fewer than k rows.
+        Without one: most reviewed in the last 180 days of the data first."""
+        from serving.embedding import to_pgvector
+        conditions = {"system": "i.system = %s", "kind": "i.kind = %s", "rated": "d.rated = %s",
+                      "year_min": "d.release_date >= make_date(%s, 1, 1)", "rating_min": "i.rating >= %s"}
+        where = ["i.title <> ''"] + [sql for f, sql in conditions.items() if filters.get(f) is not None]
+        params = [filters[f] for f in conditions if filters.get(f) is not None]
+        cols = """i.item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count"""
+        joins = "LEFT JOIN item_details d USING (item_id) LEFT JOIN item_stats s USING (item_id)"
+        if vector is None:
+            sql = f"""SELECT {cols} FROM items i {joins} WHERE {" AND ".join(where)}
+                      ORDER BY coalesce(s.recent_reviews, 0) DESC, coalesce(s.reviews, 0) DESC, i.item_id LIMIT %s"""
+            return self._all(sql, (*params, k))
+        sql = f"""SELECT {cols}, 1 - (e.embedding <=> %s::vector) AS score
+                  FROM items i JOIN item_embeddings e USING (item_id) {joins}
+                  WHERE {" AND ".join(where)} ORDER BY e.embedding <=> %s::vector LIMIT %s"""
+        v = to_pgvector(vector)
+        with self.pool.connection() as conn, conn.transaction():
+            if len(where) > 1:
+                conn.execute("SET LOCAL enable_indexscan = off")
+            return conn.execute(sql, (v, *params, v, k)).fetchall()
+
+    def facets(self):
+        """Filter options with how many products each one has."""
+        systems = self._all("""SELECT system, system_older AS older, count(*) AS n FROM items
+                               WHERE system IS NOT NULL AND title <> '' GROUP BY system, system_older
+                               HAVING count(*) >= 20 ORDER BY system_older, count(*) DESC""", ())
+        rated = self._all("""SELECT d.rated, count(*) AS n FROM item_details d JOIN items i USING (item_id)
+                             WHERE d.rated IS NOT NULL AND i.kind = 'game' GROUP BY d.rated ORDER BY count(*) DESC""", ())
+        kinds = self._all("SELECT kind, count(*) AS n FROM items WHERE kind <> 'other' GROUP BY kind ORDER BY count(*) DESC", ())
+        return {"systems": systems, "rated": rated, "kinds": kinds}
+
     def has_embeddings(self):
         return bool(self._all("SELECT 1 FROM item_embeddings LIMIT 1", ()))
 

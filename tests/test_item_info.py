@@ -33,3 +33,6 @@ def test_review_stats():
     s = item_info.review_stats(df).set_index("item_id")
     assert s.loc["x", "reviews"] == 2 and s.loc["x", "mean_rating"] == 4.5
     assert (s.loc["x", "first_review"], s.loc["x", "last_review"]) == (dt.date(2021, 1, 1), dt.date(2021, 1, 11))
+    # last 5 days of the data: only x's second review
+    r = item_info.review_stats(df, recent_days=5).set_index("item_id")["recent_reviews"]
+    assert (r["x"], r["y"]) == (1, 0)

@@ -24,7 +24,7 @@ GROUPS = {
     "adventure": (["Sky Ruins", "Lantern Keep", "Hollow Crown", "Ember Vale", "Tidewalker", "Moss Temple",
                    "Starfall Isle", "Iron Lagoon"], "Adventure Quest", ["Video Games", "PlayStation 5", "Games"]),
     "racing": (["Turbo Drift", "Neon Circuit", "Dust Rally", "Apex Lane", "Night Sprint", "Gravel King",
-                "Coastline GT", "Redline"], "Racing", ["Video Games", "Xbox Series X", "Games"]),
+                "Coastline GT", "Redline"], "Racing", ["Video Games", "Xbox Series X & S", "Games"]),
     "accessories": (["Mechanical Keyboard", "Wireless Gaming Mouse", "Over-Ear Headset", "Charging Dock",
                      "Racing Wheel", "Mouse Pad XL", "Arcade Stick", "USB Controller"], "",
                     ["Video Games", "PC", "Accessories", "Gaming Keyboards"]),

@@ -3,9 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 // Runs against the demo catalogue from scripts/seed_demo.py (invented titles in
 // three groups: "... Adventure Quest", "... Racing", PC accessories).
 
-async function search(page: Page, q: string, mode: "semantic" | "keyword" | "hybrid") {
+async function search(page: Page, q: string) {
   await page.getByTestId("search-input").fill(q);
-  await page.getByTestId(`mode-${mode}`).check({ force: true });
   await page.getByTestId("search-submit").click();
 }
 
@@ -30,16 +29,33 @@ test("visitors see trending games", async ({ page }) => {
   for (const t of await cards.locator(".item-title").allTextContents()) expect(t).not.toMatch(/Adventure Quest|Racing$/);
 });
 
-test("search by meaning finds what exact words miss, and opens a product", async ({ page }) => {
+test("search by meaning, narrowed by filters, and filters without a query", async ({ page }) => {
   await page.goto("/search");
-  await search(page, "fast cars", "keyword");               // no title contains these words
-  await expect(page.getByTestId("empty")).toBeVisible();
+  await search(page, "fast cars");                          // no title contains these words
+  const titles = page.getByTestId("search-results").getByTestId("item-card").locator(".item-title");
+  await expect(titles.first()).toBeVisible();
+  expect((await titles.allTextContents()).slice(0, 3).some((t) => /Racing/.test(t))).toBeTruthy();
 
-  await search(page, "fast cars", "semantic");
-  const top3 = page.getByTestId("search-results").getByTestId("item-card").locator(".item-title");
-  await expect(top3.first()).toBeVisible();
-  const titles = (await top3.allTextContents()).slice(0, 3);
-  expect(titles.some((t) => /Racing/.test(t))).toBeTruthy();
+  // the same query within one platform: only that platform's products
+  await page.getByTestId("filter-system").selectOption("PlayStation 5");
+  await expect(titles.first()).toContainText("Adventure Quest");
+  for (const t of await titles.allTextContents()) expect(t).toContain("Adventure Quest");
+
+  // filters alone: accessories rated 4.5 stars and up
+  await page.getByTestId("filters-clear").click();
+  await page.getByTestId("filter-kind").selectOption("accessory");
+  await page.getByTestId("filter-rating").selectOption("4.5");
+  await expect(titles.first()).toBeVisible();
+  for (const t of await titles.allTextContents()) expect(t).not.toMatch(/Adventure Quest|Racing$/);
+  for (const s of await page.getByTestId("search-results").getByTestId("stars").allTextContents())
+    expect(parseFloat(s.replace("★", ""))).toBeGreaterThanOrEqual(4.5);
+
+  await titles.first().click();
+  await expect(page.getByTestId("item-title")).toBeVisible();
+  await expect(page.getByTestId("similar").getByTestId("item-card").first()).toBeVisible();
+});
+
+test(t))).toBeTruthy();
 
   await top3.first().click();
   await expect(page.getByTestId("item-title")).toHaveText(titles[0]);

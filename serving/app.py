@@ -58,6 +58,22 @@ def recommend(user_id: str, k: int = Query(10, ge=1, le=MAX_K), svc: Service = D
     return _call(svc.recommend, user_id, k)
 
 
+@app.get("/browse")
+def browse(q: str = Query("", max_length=200), k: int = Query(24, ge=1, le=MAX_K),
+           system: str | None = Query(None, max_length=60),
+           kind: str | None = Query(None, pattern="^(game|console|accessory)$"),
+           rated: str | None = Query(None, max_length=60),
+           year_min: int | None = Query(None, ge=1970, le=2030),
+           rating_min: float | None = Query(None, ge=1, le=5),
+           svc: Service = Depends(get_service)):
+    return _call(svc.browse, q, k, system, kind, rated, year_min, rating_min)
+
+
+@app.get("/facets")
+def facets(svc: Service = Depends(get_service)):
+    return _call(svc.facets)
+
+
 @app.get("/items/{item_id}")
 def item(item_id: str, svc: Service = Depends(get_service)):
     return _call(svc.item, item_id)

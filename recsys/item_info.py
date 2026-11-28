@@ -65,9 +65,13 @@ def read_details(path: Path, items: set[str]) -> list[dict]:
     return out
 
 
-def review_stats(df: pd.DataFrame) -> pd.DataFrame:
-    """Per item: reviews in this dataset, mean rating, first and last review date."""
+def review_stats(df: pd.DataFrame, recent_days: int = 180) -> pd.DataFrame:
+    """Per item: reviews in this dataset, mean rating, first and last review date, and
+    reviews in the last `recent_days` of the data (the order used when browsing)."""
     g = df.groupby("itemId")
-    return pd.DataFrame({"reviews": g.size(), "mean_rating": g["rating"].mean().round(2),
-                         "first_review": g["timestamp"].min().dt.date,
-                         "last_review": g["timestamp"].max().dt.date}).reset_index().rename(columns={"itemId": "item_id"})
+    recent = df[df["timestamp"] > df["timestamp"].max() - pd.Timedelta(days=recent_days)].groupby("itemId").size()
+    out = pd.DataFrame({"reviews": g.size(), "mean_rating": g["rating"].mean().round(2),
+                        "first_review": g["timestamp"].min().dt.date,
+                        "last_review": g["timestamp"].max().dt.date})
+    out["recent_reviews"] = recent.reindex(out.index).fillna(0).astype(int)
+    return out.reset_index().rename(columns={"itemId": "item_id"})

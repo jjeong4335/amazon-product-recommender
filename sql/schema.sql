@@ -26,12 +26,16 @@ CREATE TABLE IF NOT EXISTS items (
     kind           TEXT,                           -- game, console, accessory, other (recsys.data_amazon.item_kind)
     rating         REAL,                           -- Amazon star rating, 2023 snapshot: display only, never a model feature
     rating_count   INTEGER,
+    system         TEXT,                           -- platform filter, e.g. "Nintendo Switch", "Xbox 360"
+    system_older   BOOLEAN NOT NULL DEFAULT FALSE,
     search         TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', coalesce(title, ''))) STORED
 );
 ALTER TABLE items ADD COLUMN IF NOT EXISTS image_url TEXT;   -- databases created before the column existed
 ALTER TABLE items ADD COLUMN IF NOT EXISTS kind TEXT;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS rating REAL;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS rating_count INTEGER;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS system TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS system_older BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (search);
 
 CREATE TABLE IF NOT EXISTS recommendations (
@@ -110,5 +114,7 @@ CREATE TABLE IF NOT EXISTS item_stats (
     reviews       INTEGER NOT NULL,
     mean_rating   REAL,
     first_review  DATE,
-    last_review   DATE
+    last_review   DATE,
+    recent_reviews INTEGER NOT NULL DEFAULT 0       -- reviews in the last 180 days of the data (browse order)
 );
+ALTER TABLE item_stats ADD COLUMN IF NOT EXISTS recent_reviews INTEGER NOT NULL DEFAULT 0;

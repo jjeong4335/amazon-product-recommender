@@ -144,3 +144,10 @@ def test_item_kind(path, kind):
 def test_item_kind_title_overrides_a_wrong_games_category(title, kind):
     # sellers file some accessories under "... > Games"; the title corrects that
     assert da.item_kind(["Video Games", "Legacy Systems", "PlayStation Systems", "PlayStation 2", "Games"], title) == kind
+
+
+def test_item_system():
+    assert da.item_system(["Video Games", "Nintendo Switch", "Games"]) == ("Nintendo Switch", False)
+    assert da.item_system(["Video Games", "Legacy Systems", "Xbox Systems", "Xbox 360", "Games"]) == ("Xbox 360", True)
+    assert da.item_system(["Video Games", "Online Game Services"]) == (None, False)
+    assert da.item_system(None) == (None, False)

@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from recsys import data_amazon as da  # noqa: E402
 from recsys.models import ALS, ItemKNN, Popular, RecentPopular  # noqa: E402
-from recsys.data_amazon import item_kind  # noqa: E402
+from recsys.data_amazon import item_kind, item_system  # noqa: E402
 from recsys.ranker import item_categories  # noqa: E402
 
 MODELS = {"als": ALS, "item_knn": ItemKNN, "recent_popular": RecentPopular, "popular": Popular}
@@ -73,10 +73,13 @@ def build_tables(all_df: pd.DataFrame, meta: pd.DataFrame | None, model_name: st
         items["platform"] = items["item_id"].map(cats)
         items["price"] = items["item_id"].map(m["price"])
         items["image_url"] = items["item_id"].map(m["image_url"]) if "image_url" in m else None
-        items["kind"] = [item_kind(c, t) for c, t in zip(items["item_id"].map(m["categories"]), items["title"])]
+        cat = items["item_id"].map(m["categories"])
+        items["kind"] = [item_kind(c, t) for c, t in zip(cat, items["title"])]
+        systems = [item_system(c) for c in cat]
+        items["system"], items["system_older"] = [s for s, _ in systems], [o for _, o in systems]
     else:
         items["title"], items["main_category"], items["platform"], items["price"] = "", None, None, None
-        items["image_url"], items["kind"] = None, None
+        items["image_url"], items["kind"], items["system"], items["system_older"] = None, None, None, False
     return items, rec_rows, neighbors, fallback
 
 
@@ -95,9 +98,10 @@ def load_item_info(cur, details: list[dict], stats: pd.DataFrame) -> None:
             cp.write_row((d["item_id"], d.get("rating"), d.get("rating_count")))
     cur.execute("""UPDATE items SET rating = r.rating, rating_count = r.rating_count
                    FROM ratings r WHERE items.item_id = r.item_id""")
-    with cur.copy("COPY item_stats (item_id, reviews, mean_rating, first_review, last_review) FROM STDIN") as cp:
+    with cur.copy("COPY item_stats (item_id, reviews, mean_rating, first_review, last_review, recent_reviews) FROM STDIN") as cp:
         for r in stats.itertuples(index=False):
-            cp.write_row((r.item_id, int(r.reviews), float(r.mean_rating), r.first_review, r.last_review))
+            cp.write_row((r.item_id, int(r.reviews), float(r.mean_rating), r.first_review, r.last_review,
+                          int(r.recent_reviews)))
 
 
 TRENDING_GROUPS = {"game": {"game"}, "hardware": {"console", "accessory"}}
@@ -123,14 +127,17 @@ def load(conn, items, recs, neighbors, fallback, model: str, params: dict, metri
     version = version or f"v{n + 1}"
     cur.execute("CREATE TEMP TABLE items_new (LIKE items INCLUDING DEFAULTS) ON COMMIT DROP")
     cur.execute("ALTER TABLE items_new DROP COLUMN search")
-    if "kind" not in items:
-        items = items.assign(kind=None)
-    copy_rows(cur, "items_new", ["item_id", "title", "main_category", "platform", "price", "image_url", "kind"], items)
-    cur.execute("""INSERT INTO items (item_id, title, main_category, platform, price, image_url, kind)
-                   SELECT item_id, title, main_category, platform, price, image_url, kind FROM items_new
+    for col, default in (("kind", None), ("system", None), ("system_older", False)):
+        if col not in items:
+            items = items.assign(**{col: default})
+    cols = ["item_id", "title", "main_category", "platform", "price", "image_url", "kind", "system", "system_older"]
+    copy_rows(cur, "items_new", cols, items)
+    cur.execute(f"""INSERT INTO items ({", ".join(cols)})
+                   SELECT {", ".join(cols)} FROM items_new
                    ON CONFLICT (item_id) DO UPDATE SET title = EXCLUDED.title,
                        main_category = EXCLUDED.main_category, platform = EXCLUDED.platform,
-                       price = EXCLUDED.price, image_url = EXCLUDED.image_url, kind = EXCLUDED.kind""")
+                       price = EXCLUDED.price, image_url = EXCLUDED.image_url, kind = EXCLUDED.kind,
+                       system = EXCLUDED.system, system_older = EXCLUDED.system_older""")
     cur.execute("""INSERT INTO model_versions (version, model, params, metrics, trained_on)
                    VALUES (%s, %s, %s, %s, %s)""",
                 (version, model, json.dumps(params), json.dumps(metrics),

@@ -29,6 +29,9 @@ def test_status_codes(client):
     assert len(client.get("/popular?k=4").json()["items"]) == 4
     assert client.get("/popular?k=2&kind=game").json()["items"][0]["item_id"] == "game1"
     assert client.get("/popular?kind=toys").status_code == 422
+    assert client.get("/browse?system=PC&rating_min=4").json()["filters"] == {"system": "PC", "rating_min": 4.0}
+    assert client.get("/browse?kind=toy").status_code == 422 and client.get("/browse?year_min=1900").status_code == 422
+    assert client.get("/facets").json()["systems"][0]["system"] == "PC"
 
 
 def test_not_ready_is_503():

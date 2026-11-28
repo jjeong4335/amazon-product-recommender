@@ -27,17 +27,21 @@ def main():
     all_df = pd.concat(parts.values(), ignore_index=True)
     meta = da.load_meta(da.CATEGORY, items=set(all_df["itemId"]))
     meta["kind"] = [da.item_kind(c, t) for c, t in zip(meta["categories"], meta["title"])]
+    systems = [da.item_system(c) for c in meta["categories"]]
+    meta["system"], meta["system_older"] = [s for s, _ in systems], [o for _, o in systems]
     trending = ex.build_trending(all_df, meta.set_index("itemId")["kind"])
     details = item_info.read_details(da.meta_path(), set(all_df["itemId"]))
     stats = item_info.review_stats(all_df)
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
         cur.execute((REPO / "sql" / "schema.sql").read_text())          # adds new columns / tables if missing
         version = cur.execute("SELECT version FROM model_versions WHERE is_active").fetchone()[0]
-        cur.execute("CREATE TEMP TABLE upd (item_id TEXT, image_url TEXT, kind TEXT) ON COMMIT DROP")
-        with cur.copy("COPY upd (item_id, image_url, kind) FROM STDIN") as cp:
+        cur.execute("""CREATE TEMP TABLE upd (item_id TEXT, image_url TEXT, kind TEXT, system TEXT,
+                                              system_older BOOLEAN) ON COMMIT DROP""")
+        with cur.copy("COPY upd (item_id, image_url, kind, system, system_older) FROM STDIN") as cp:
             for row in meta.itertuples(index=False):
-                cp.write_row((row.itemId, row.image_url, row.kind))
-        cur.execute("""UPDATE items SET image_url = upd.image_url, kind = upd.kind
+                cp.write_row((row.itemId, row.image_url, row.kind, row.system, bool(row.system_older)))
+        cur.execute("""UPDATE items SET image_url = upd.image_url, kind = upd.kind, system = upd.system,
+                              system_older = upd.system_older
                        FROM upd WHERE items.item_id = upd.item_id""")
         n = cur.rowcount
         cur.execute("DELETE FROM trending WHERE model_version = %s", (version,))

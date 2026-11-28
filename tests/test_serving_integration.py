@@ -71,6 +71,14 @@ def test_load_and_query(loaded_db, synthetic):
     assert page["reviews"] == int((synthetic["itemId"] == some).sum())
     assert (page["rating"], page["rating_count"]) == (4.5, 12)
     assert all("rating" in x for x in svc.popular(5)["items"] + svc.similar(some, 5)["items"])
+    # browse: filters without a query, ordered by recent reviews
+    with svc.repo.pool.connection() as conn:
+        conn.execute("UPDATE items SET system = 'PC', rating = 4.6 WHERE item_id = %s", (some,))
+    got = svc.repo.browse({"system": "PC", "rating_min": 4.5}, None, 10)
+    assert [x["item_id"] for x in got] == [some]
+    assert svc.repo.browse({"year_min": 2020, "rated": "Teen"}, None, 10)[0]["item_id"] == some
+    assert svc.repo.browse({"year_min": 2021}, None, 10) == []
+    assert "systems" in svc.repo.facets()
     other = next(i for i in kinds if i != some)
     assert svc.item(other)["description"] is None and svc.item(other)["features"] == []
     assert {kinds[x["item_id"]] for x in svc.popular(10, "game")["items"]} == {"game"}

@@ -154,3 +154,10 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
 .stars-count { color: var(--muted); }
 .rating-line { margin: 0 0 6px; }
 .rating-line .stars { font-size: 1rem; }
+
+/* search filters */
+.filters { display: flex; flex-wrap: wrap; gap: 12px 16px; margin-top: 16px; align-items: flex-end; }
+.filters label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.filters select { font: inherit; font-size: 0.95rem; padding: 8px 10px; min-width: 9.5rem; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--panel); color: var(--ink); }
+.filters .link { padding-bottom: 9px; }
