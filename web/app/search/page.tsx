@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ItemList, Status } from "@/components/ItemList";
 import { Trending } from "@/components/Trending";
+import { YearRange } from "@/components/YearRange";
 import { api, sourceLabel, type Item, type RecList } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -75,12 +76,6 @@ export default function SearchPage() {
   const hi = filters.year_max ? +filters.year_max : YEAR_TO;
   const yearLabel = !filters.year_min && !filters.year_max ? "any time"
     : `${filters.year_min || YEAR_FROM} to ${filters.year_max || YEAR_TO}`;
-  const setYear = (side: "min" | "max", raw: number) => {
-    if (!Number.isFinite(raw)) return;
-    const v = Math.min(YEAR_TO, Math.max(YEAR_FROM, raw));
-    if (side === "min") { const x = Math.min(v, hi); setFilters({ ...filters, year_min: x <= YEAR_FROM ? "" : String(x) }); }
-    else { const x = Math.max(v, lo); setFilters({ ...filters, year_max: x >= YEAR_TO ? "" : String(x) }); }
-  };
   const toggle = (key: keyof Filters, v: string) => setFilters({ ...filters, [key]: filters[key] === v ? "" : v });
   const chips: [keyof Filters, string][] = [
     ["family", FAMILIES.find(([v]) => v === filters.family)?.[1] ?? ""],
@@ -156,15 +151,9 @@ export default function SearchPage() {
             </div>
             <div className="range f-year">
               <span className="filter-label">Released: <strong>{yearLabel}</strong></span>
-              <div className="dual" data-testid="filter-year"
-                   style={{ ["--lo" as string]: `${((lo - YEAR_FROM) / (YEAR_TO - YEAR_FROM)) * 100}%`,
-                            ["--hi" as string]: `${((hi - YEAR_FROM) / (YEAR_TO - YEAR_FROM)) * 100}%` }}>
-                <input type="range" min={YEAR_FROM} max={YEAR_TO} step={1} aria-label="Released from" value={lo}
-                       data-testid="filter-year-min" onChange={(e) => setYear("min", +e.target.value)} />
-                <input type="range" min={YEAR_FROM} max={YEAR_TO} step={1} aria-label="Released to" value={hi}
-                       data-testid="filter-year-max" onChange={(e) => setYear("max", +e.target.value)} />
-              </div>
-              <div className="ticks"><span>{YEAR_FROM}</span><span>{YEAR_TO}</span></div>
+              <YearRange min={YEAR_FROM} max={YEAR_TO} lo={lo} hi={hi}
+                         onChange={(l, h) => setFilters({ ...filters, year_min: l <= YEAR_FROM ? "" : String(l),
+                                                          year_max: h >= YEAR_TO ? "" : String(h) })} />
             </div>
             <div className="f-rating">
               <p className="filter-label">Rating</p>

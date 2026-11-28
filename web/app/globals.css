@@ -227,3 +227,13 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
   border: 0; box-shadow: none; }
 .range .dual input[type="range"]::-moz-range-thumb { width: 3px; height: 16px; border-radius: 1px; background: #3446c7;
   border: 0; box-shadow: none; }
+
+/* released: custom hairline range (components/YearRange.tsx) */
+.yr { margin-top: 4px; }
+.yr-track { position: relative; height: 22px; cursor: pointer; touch-action: none; }
+.yr-track::before { content: ""; position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: var(--line); }
+.yr-fill { position: absolute; top: 10px; height: 2px; background: #3446c7; pointer-events: none; }
+.yr-tick { position: absolute; top: 4px; width: 2px; height: 14px; margin-left: -1px; background: #3446c7; cursor: ew-resize; }
+.yr-tick::before { content: ""; position: absolute; inset: -6px -8px; }
+.yr-tick:focus-visible { outline: 2px solid #3446c7; outline-offset: 3px; }
+.yr-axis { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
