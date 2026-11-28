@@ -58,6 +58,16 @@ def recommend(user_id: str, k: int = Query(10, ge=1, le=MAX_K), svc: Service = D
     return _call(svc.recommend, user_id, k)
 
 
+@app.get("/items/{item_id}")
+def item(item_id: str, svc: Service = Depends(get_service)):
+    return _call(svc.item, item_id)
+
+
+@app.get("/popular")
+def popular(k: int = Query(10, ge=1, le=MAX_K), svc: Service = Depends(get_service)):
+    return _call(svc.popular, k)
+
+
 @app.get("/similar/{item_id}")
 def similar(item_id: str, k: int = Query(10, ge=1, le=MAX_K), svc: Service = Depends(get_service)):
     return _call(svc.similar, item_id, k)

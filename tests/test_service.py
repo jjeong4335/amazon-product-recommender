@@ -29,6 +29,9 @@ class FakeRepo:
     def ping(self):
         return self.db_up
 
+    def item(self, item_id):
+        return {"item_id": item_id, "title": f"Title {item_id}"} if item_id in ("i1", "i2") else None
+
 
 def test_known_user_gets_personalized_list_with_version():
     r = Service(FakeRepo()).recommend("u1", 5)
@@ -65,3 +68,12 @@ def test_unknown_item_is_not_found_and_empty_query_is_rejected():
 def test_health_reports_degraded_when_db_down():
     assert Service(FakeRepo(db_up=False)).health() == {"status": "degraded", "database": False, "model_version": None}
     assert Service(FakeRepo()).health()["status"] == "ok"
+
+
+def test_item_detail_and_popular():
+    svc = Service(FakeRepo())
+    assert svc.item("i1")["title"] == "Title i1"
+    with pytest.raises(NotFound):
+        svc.item("nope")
+    p = svc.popular(3)
+    assert p["source"] == "fallback_cold_start" and [x["item_id"] for x in p["items"]] == ["hot1", "hot2", "hot3"]

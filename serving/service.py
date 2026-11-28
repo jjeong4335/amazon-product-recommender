@@ -25,6 +25,7 @@ class Repository(Protocol):
     def search(self, query: str, k: int, any_term: bool = False) -> list[dict]: ...
     def semantic_search(self, vector: list[float], k: int) -> list[dict]: ...
     def ping(self) -> bool: ...
+    def item(self, item_id: str) -> dict | None: ...
     # accounts and wishlists
     def create_user(self, email: str, password_hash: str) -> int | None: ...   # None if the email is taken
     def user_by_email(self, email: str) -> dict | None: ...
@@ -96,6 +97,18 @@ class Service:
         if not items:
             items, source = self.repo.fallback(v, k), "fallback_cold_start"
         return {"user_id": user_id, "model_version": v, "source": source, "items": items}
+
+    def item(self, item_id: str) -> dict:
+        row = self.repo.item(item_id)
+        if row is None:
+            raise NotFound(f"unknown item {item_id}")
+        return row
+
+    def popular(self, k: int = 10) -> dict:
+        """The cold-start list on its own (most reviewed recently), for visitors who are not signed in."""
+        k = check_k(k)
+        v = self._version()
+        return {"model_version": v, "source": "fallback_cold_start", "items": self.repo.fallback(v, k)}
 
     def similar(self, item_id: str, k: int = 10) -> dict:
         k = check_k(k)

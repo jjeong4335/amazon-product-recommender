@@ -34,3 +34,52 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-serving.txt -r requirements-dev.txt
       # unit tests, the LightGBM ranker, the FastAPI layer and the PostgreSQL integration test
       - run: python -m pytest -q -rs
+
+  # the web app end to end: PostgreSQL + API with demo data, Next.js production build, Playwright
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: recsys
+          POSTGRES_PASSWORD: recsys
+          POSTGRES_DB: recsys
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U recsys" --health-interval 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://recsys:recsys@localhost:5432/recsys
+      API_URL: http://localhost:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-serving.txt
+      - run: python scripts/seed_demo.py
+      - run: python scripts/embed_items.py
+      - name: start API
+        run: |
+          echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
+          export JWT_SECRET=$(grep JWT_SECRET "$GITHUB_ENV" | cut -d= -f2-)
+          nohup uvicorn serving.app:app --port 8000 > api.log 2>&1 &
+          for i in $(seq 30); do curl -sf localhost:8000/health && break; sleep 1; done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - working-directory: web
+        run: |
+          npm install --no-audit --no-fund
+          npm run typecheck
+          npm run build
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - if: failure()
+        run: cat api.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/playwright-report
