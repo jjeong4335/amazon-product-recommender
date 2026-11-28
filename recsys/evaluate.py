@@ -46,7 +46,11 @@ GRIDS = {
 }
 RANKER_GRID = [{"num_leaves": 15, "min_child_samples": 50}, {"num_leaves": 63, "min_child_samples": 50}]
 # comparisons reported with a paired bootstrap (model A minus model B on the same users)
-PAIRS = [("ranker", "recent_popular"), ("ranker", "als"), ("ranker", "item_knn"),
+# SASRec (PyTorch) settings; only run when torch is installed and the caller adds them (scripts/eval_sasrec.py)
+SASREC_GRID = [{"dim": 64, "layers": 2, "max_len": 50}, {"dim": 128, "layers": 2, "max_len": 50}]
+PAIRS = [("sasrec", "recent_popular"), ("sasrec", "als"), ("sasrec", "item_knn"),
+         ("ranker_seq", "ranker"), ("ranker_seq", "recent_popular"), ("ranker_seq", "sasrec"),
+         ("ranker", "recent_popular"), ("ranker", "als"), ("ranker", "item_knn"),
          ("recent_popular", "als"), ("als", "popular"), ("item_knn", "popular"), ("als", "item_knn")]
 
 
@@ -104,12 +108,15 @@ def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOO
         tried = []
         for prm in grid(params) if params else [{}]:
             t0 = time.perf_counter()
-            m = (cls(**prm, verbose=True) if cls is ALS else cls(**prm)).fit(p["train"])  # ALS prints progress
+            verbose = cls is ALS or getattr(cls, "name", "") == "sasrec"          # these print progress
+            m = (cls(**prm, verbose=True) if verbose else cls(**prm)).fit(p["train"])
             fit_s = time.perf_counter() - t0
             v = score(m, p["train"], p["valid"], VALID_BOOT)["summary"]
             entry = {"params": prm, "valid": v, "fit_seconds": round(fit_s, 2)}
             if hasattr(m, "loss_parts"):          # ALS: objective parts at the last iteration
                 entry["loss"] = m.loss_parts[-1]
+            if hasattr(m, "history"):             # SASRec: loss and monitor NDCG per epoch, best epoch
+                entry["epochs"], entry["best_epoch"] = m.history, m.best_epoch
             tried.append(entry)
             log(f"  {name:9s} {prm} valid {SELECT_BY}={v[SELECT_BY]['mean']:.4f} fit {fit_s:.1f}s")
         best = max(tried, key=lambda t: t["valid"][SELECT_BY]["mean"])
@@ -135,6 +142,12 @@ def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOO
             rep_r, pu = run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log)
             report["models"]["ranker"] = rep_r
             per_user_test["ranker"] = pu
+            if "sasrec" in best_params:            # same ranker with SASRec as a fourth candidate source
+                if checkpoint:
+                    checkpoint(report)
+                rep_s, pu_s = run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log, use_seq=True)
+                report["models"]["ranker_seq"] = rep_s
+                per_user_test["ranker_seq"] = pu_s
     for a, b in PAIRS:
         if a in per_user_test and b in per_user_test:
             report["paired"][f"{a} - {b}"] = {
@@ -143,10 +156,16 @@ def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOO
     return report
 
 
-def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
-    """Two-stage model: see recsys/ranker.py for the protocol."""
+def _sasrec(params):
+    from recsys.models.sasrec import SASRec
+    return SASRec(**params, verbose=True)
+
+
+def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log, use_seq=False):
+    """Two-stage model: see recsys/ranker.py for the protocol. use_seq adds SASRec as a fourth source."""
+    tag = "ranker_seq" if use_seq else "ranker"
     # stage 1 on train; labels from valid, split into A (fit) and B (early stopping, settings)
-    log("ranker 1/4: refitting ALS + ItemKNN + RecentPopular on train")
+    log(f"{tag} 1/4: refitting ALS + ItemKNN + RecentPopular{' + SASRec' if use_seq else ''} on train")
     als = ALS(**best_params["als"]).fit(p["train"])
     knn = ItemKNN(**best_params["item_knn"]).fit(p["train"])
     rp_params = best_params.get("recent_popular", {"days": 180})
@@ -157,31 +176,33 @@ def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
     # 94,600 valid users and ~263 candidates each; 20,000 per half is plenty to fit LightGBM.
     # Test is never capped: every test user is scored.
     users_a, users_b = cap_users(users_a), cap_users(users_b)
-    feats = rk.CandidateFeatures(als, knn, p["train"], meta, recent=rp)
-    log(f"ranker 2/4: building candidates + features for {len(users_a):,} + {len(users_b):,} valid users")
+    seq = _sasrec(best_params["sasrec"]).fit(p["train"]) if use_seq else None
+    feats = rk.CandidateFeatures(als, knn, p["train"], meta, recent=rp, seq=seq)
+    log(f"{tag} 2/4: building candidates + features for {len(users_a):,} + {len(users_b):,} valid users")
     cand_a = rk.label(feats.build(users_a), rel_valid)
     cand_b = rk.label(feats.build(users_b), rel_valid)
     train_a, dropped_a = rk.training_groups(cand_a)
     stop_b, dropped_b = rk.training_groups(cand_b)
     rel_b = {u: rel_valid[u] for u in users_b}
     tried = []
-    log(f"ranker 3/4: training LightGBM on {train_a['userId'].nunique():,} users with a positive candidate")
+    log(f"{tag} 3/4: training LightGBM on {train_a['userId'].nunique():,} users with a positive candidate")
     for prm in ranker_grid:
         model = rk.fit_ranker(train_a, stop_b, prm, SEED)
         recs_b = rk.rank_with(model, cand_b, K)              # all B users, not only those with positives
         v = float(np.mean(list(per_user(recs_b, rel_b, K)[SELECT_BY].values())))
         tried.append({"params": prm, "valid_b": {SELECT_BY: v}, "best_iteration": int(model.best_iteration_ or 0),
                       "model": model})
-        log(f"  ranker    {prm} valid-B {SELECT_BY}={v:.4f} trees {model.best_iteration_}")
+        log(f"  {tag:10s}{prm} valid-B {SELECT_BY}={v:.4f} trees {model.best_iteration_}")
     best = max(tried, key=lambda t: t["valid_b"][SELECT_BY])
 
     # test: stage 1 refit on train + valid, candidates and features rebuilt, scored once
-    log("ranker 4/4: refitting the candidate models on train + valid, scoring test once")
+    log(f"{tag} 4/4: refitting the candidate models on train + valid, scoring test once")
     als_t = ALS(**best_params["als"]).fit(train_valid)
     knn_t = ItemKNN(**best_params["item_knn"]).fit(train_valid)
     rp_t = RecentPopular(**rp_params).fit(train_valid)
     rel_test, emptied = relevant_items(p["test"], train_valid)
-    cand_t = rk.CandidateFeatures(als_t, knn_t, train_valid, meta, recent=rp_t).build(list(rel_test))
+    seq_t = _sasrec(best_params["sasrec"]).fit(train_valid) if use_seq else None
+    cand_t = rk.CandidateFeatures(als_t, knn_t, train_valid, meta, recent=rp_t, seq=seq_t).build(list(rel_test))
     t0 = time.perf_counter()
     recs = rk.rank_with(best["model"], cand_t, K)
     ms = (time.perf_counter() - t0) / max(len(rel_test), 1) * 1000
@@ -192,11 +213,12 @@ def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
         summary[metric] = {"mean": float(vals.mean()), "ci95": list(bootstrap_ci(vals, n_boot, SEED))}
     summary.update({"coverage": coverage(recs, rel_test, K, len(als_t.item_ids)), "ms_per_user": ms,
                     "users": len(rel_test), "users_with_only_repeats": emptied})
-    importance = dict(zip(rk.FEATURES, (int(x) for x in best["model"].feature_importances_)))
-    log(f"ranker    best {best['params']} test {SELECT_BY}={summary[SELECT_BY]['mean']:.4f}")
+    importance = dict(zip(rk.feature_cols(cand_t), (int(x) for x in best["model"].feature_importances_)))
+    log(f"{tag}    best {best['params']} test {SELECT_BY}={summary[SELECT_BY]['mean']:.4f}")
     return {"best_params": best["params"], "candidate_models": best_params,
             "grid": [{k: v for k, v in t.items() if k != "model"} for t in tried],
-            "candidates": {"sources": ["als", "item_knn", "recent_popular"], "per_source": rk.PER_SOURCE,
+            "candidates": {"sources": ["als", "item_knn", "recent_popular"] + (["sasrec"] if use_seq else []),
+                           "per_source": rk.PER_SOURCE,
                            "avg_per_user": float(cand_t.groupby("userId").size().mean()) if len(cand_t) else 0.0,
                            "recall_valid": rk.candidate_recall(pd.concat([cand_a, cand_b]), rel_valid),
                            "recall_test": rk.candidate_recall(cand_t, rel_test)},

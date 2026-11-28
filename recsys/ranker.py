@@ -32,6 +32,11 @@ N_CANDIDATES = 3 * PER_SOURCE
 FEATURES = ["als_score", "als_rank", "knn_score", "knn_rank", "recent_score", "recent_rank", "rrf",
             "item_pop", "item_mean_rating", "item_days_since_last",
             "user_count", "user_mean_rating", "category_match"]
+SEQ_FEATURES = ["seq_score", "seq_rank"]      # added when a sequential model (SASRec) is a fourth source
+
+
+def feature_cols(cands: pd.DataFrame) -> list[str]:
+    return FEATURES + [f for f in SEQ_FEATURES if f in cands.columns]
 
 
 def rrf_merge(lists: list[list], n: int = N_CANDIDATES, k: int = RRF_K) -> list[tuple]:
@@ -57,8 +62,9 @@ def item_categories(meta: pd.DataFrame | None) -> dict:
 class CandidateFeatures:
     """Builds the candidate table (one row per user x candidate) from two fitted models."""
 
-    def __init__(self, als, knn, history: pd.DataFrame, meta: pd.DataFrame | None = None, recent=None):
-        self.als, self.knn, self.recent = als, knn, recent
+    def __init__(self, als, knn, history: pd.DataFrame, meta: pd.DataFrame | None = None, recent=None, seq=None):
+        self.als, self.knn, self.recent, self.seq = als, knn, recent, seq
+        self.features = FEATURES + (SEQ_FEATURES if seq is not None else [])
         h = history.sort_values("timestamp")
         end = h["timestamp"].max()
         g = h.groupby("itemId")
@@ -85,7 +91,8 @@ class CandidateFeatures:
         could not fit in 8 GB.
         """
         als, knn = self.als, self.knn
-        if not np.array_equal(als.item_ids, knn.item_ids):
+        if not np.array_equal(als.item_ids, knn.item_ids) or \
+                (self.seq is not None and not np.array_equal(als.item_ids, self.seq.item_ids)):
             raise ValueError("candidate models must be trained on the same data")
         item_ids = als.item_ids                      # sorted, so index order == string order
         n_items = len(item_ids)
@@ -109,18 +116,20 @@ class CandidateFeatures:
                 item_cat[iidx[i]] = code[c]
 
         users = [u for u in users if u in als.uidx]
-        cols = {name: [] for name in ["user", "item"] + FEATURES}
+        cols = {name: [] for name in ["user", "item"] + self.features}
         for start in range(0, len(users), batch):
             chunk = users[start:start + batch]
             a_top = als.recommend(chunk, k=PER_SOURCE)
             b_top = knn.recommend(chunk, k=PER_SOURCE)
             c_top = self.recent.recommend(chunk, k=PER_SOURCE) if self.recent is not None else {}
+            d_top = self.seq.recommend(chunk, k=PER_SOURCE) if self.seq is not None else None
             rows = np.array([als.uidx[u] for u in chunk])
             A = als.scores(rows)
             B = np.asarray(knn.scores(rows))
+            D = np.asarray(self.seq.scores(np.array([self.seq.uidx[u] for u in chunk]))) if d_top is not None else None
             for r, u in enumerate(chunk):
                 lists = [np.array([iidx[i] for i in top.get(u, [])], dtype=np.int64)
-                         for top in (a_top, b_top, c_top)]
+                         for top in (a_top, b_top, c_top) + ((d_top,) if d_top is not None else ())]
                 allc = np.concatenate(lists)
                 if len(allc) == 0:
                     continue
@@ -157,12 +166,15 @@ class CandidateFeatures:
                 cols["user_count"].append(np.full(n, float(self.user_count.get(u, 0))))
                 cols["user_mean_rating"].append(np.full(n, float(self.user_mean.get(u, np.nan))))
                 cols["category_match"].append(cm)
+                if D is not None:
+                    cols["seq_score"].append(D[r, uniq])
+                    cols["seq_rank"].append(ranks[3])
         if not cols["user"]:
-            return pd.DataFrame(columns=["userId", "itemId"] + FEATURES)
+            return pd.DataFrame(columns=["userId", "itemId"] + self.features)
         user_idx = np.concatenate(cols.pop("user"))
         out = pd.DataFrame({"userId": np.array(users, dtype=object)[user_idx],
                             "itemId": item_ids[np.concatenate(cols.pop("item"))]})
-        for name in FEATURES:
+        for name in self.features:
             v = np.concatenate(cols[name])
             out[name] = v.astype(np.float32) if name.endswith(("score", "rating", "match", "pop", "last", "count")) \
                 or name == "rrf" else v
@@ -173,10 +185,13 @@ class CandidateFeatures:
         als_top = self.als.recommend(users, k=PER_SOURCE)
         knn_top = self.knn.recommend(users, k=PER_SOURCE)
         rec_top = self.recent.recommend(users, k=PER_SOURCE) if self.recent is not None else {}
+        seq_top = self.seq.recommend(users, k=PER_SOURCE) if self.seq is not None else {}
         rows = []
         for u in users:
             a, b, c = als_top.get(u, []), knn_top.get(u, []), rec_top.get(u, [])
-            merged = rrf_merge([a, b, c], n=N_CANDIDATES)     # union: nothing is cut
+            d = seq_top.get(u, [])
+            lists = [a, b, c] + ([d] if self.seq is not None else [])
+            merged = rrf_merge(lists, n=len(lists) * PER_SOURCE)     # union: nothing is cut
             if not merged:
                 continue
             items = [i for i, _ in merged]
@@ -188,6 +203,9 @@ class CandidateFeatures:
             cols_b = [self.knn.iidx[i] for i in items]
             a_sc = self.als.scores(urow)[0, cols_a]
             b_sc = np.asarray(self.knn.scores(urow))[0, cols_b]
+            d_rank = {i: r for r, i in enumerate(d, 1)}
+            d_sc = np.asarray(self.seq.scores(np.array([self.seq.uidx[u]])))[0, [self.seq.iidx[i] for i in items]] \
+                if self.seq is not None else None
             ucats = self.user_cats.get(u, {})
             for j, (item, rrf) in enumerate(merged):
                 rows.append({
@@ -203,6 +221,8 @@ class CandidateFeatures:
                     "user_count": float(self.user_count.get(u, 0)),
                     "user_mean_rating": float(self.user_mean.get(u, np.nan)),
                     "category_match": float(ucats.get(self.cat.get(item), 0.0)),
+                    **({"seq_score": float(d_sc[j]), "seq_rank": d_rank.get(item, N_CANDIDATES + 1)}
+                       if self.seq is not None else {}),
                 })
         return pd.DataFrame(rows)
 
@@ -241,7 +261,7 @@ def rank_with(model, cands: pd.DataFrame, k: int = 10) -> dict:
     """Top-k per user by the ranker's score."""
     if cands.empty:
         return {}
-    c = cands.assign(pred=model.predict(cands[FEATURES]))
+    c = cands.assign(pred=model.predict(cands[feature_cols(cands)]))
     c = c.sort_values(["userId", "pred"], ascending=[True, False])
     return {u: g["itemId"].head(k).tolist() for u, g in c.groupby("userId", sort=False)}
 
@@ -257,7 +277,8 @@ def fit_ranker(train_set: pd.DataFrame, stop_set: pd.DataFrame, params: dict, se
     # form every 4.x version accepts; the deprecation warning is silenced on purpose.
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=".*eval_set.*deprecated.*")
-        model.fit(train_set[FEATURES], train_set["label"], group=group,
-                  eval_set=[(stop_set[FEATURES], stop_set["label"])], eval_group=eval_group,
+        cols = feature_cols(train_set)
+        model.fit(train_set[cols], train_set["label"], group=group,
+                  eval_set=[(stop_set[cols], stop_set["label"])], eval_group=eval_group,
                   eval_at=[10], callbacks=[lgb.early_stopping(50, verbose=False)])
     return model

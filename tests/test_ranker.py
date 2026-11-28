@@ -163,3 +163,25 @@ def test_ranker_user_cap_is_deterministic_and_bounded():
     users = [f"u{i}" for i in range(50)]
     assert ev.cap_users(users, 10) == ev.cap_users(users, 10) and len(ev.cap_users(users, 10)) == 10
     assert ev.cap_users(users, 100) == users
+
+
+def test_a_sequential_model_as_fourth_source(parts):
+    """With seq= set (SASRec in practice; ALS stands in here, no torch needed): two extra
+    features, candidates from all four sources, and build() still equals build_reference()."""
+    import numpy as np
+
+    from recsys.models import ALS, ItemKNN, RecentPopular
+    tr = parts["train"]
+    als, knn = ALS(factors=8, iterations=3).fit(tr), ItemKNN(neighbors=20).fit(tr)
+    rp, seq = RecentPopular(days=90).fit(tr), ALS(factors=4, iterations=2, seed=1).fit(tr)
+    f = rk.CandidateFeatures(als, knn, tr, recent=rp, seq=seq)
+    users = sorted(tr["userId"].unique())[:12]
+    a, b = f.build(users, batch=5), f.build_reference(users)
+    assert list(a.columns[2:]) == rk.FEATURES + rk.SEQ_FEATURES == rk.feature_cols(a)
+    assert (a[["userId", "itemId"]].values == b[["userId", "itemId"]].values).all()
+    for c in rk.FEATURES + rk.SEQ_FEATURES:
+        assert np.allclose(a[c].astype(float), b[c].astype(float), rtol=1e-5, atol=1e-6, equal_nan=True), c
+    top = seq.recommend(users[:1], k=rk.PER_SOURCE)[users[0]]
+    got = set(a[a["userId"] == users[0]]["itemId"])
+    assert set(top) <= got                                   # the fourth source's list is in the union
+    assert rk.feature_cols(rk.CandidateFeatures(als, knn, tr, recent=rp).build(users[:3])) == rk.FEATURES
