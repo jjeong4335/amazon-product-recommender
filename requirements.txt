@@ -1,6 +1,6 @@
 numpy==2.5.3
 pandas==3.0.5
 scipy==1.18.1
-pyarrow>=17  # not installed in the dev sandbox; version not pinned until tested
+pyarrow==26.0.1
 matplotlib==3.11.2
-lightgbm>=4.0  # not installed in the dev sandbox; version not pinned until tested
+lightgbm==4.7.0  # macOS needs libomp: conda install -c conda-forge llvm-openmp
