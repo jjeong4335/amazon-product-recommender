@@ -14,6 +14,8 @@ Query sets, built deterministically (seed 0) from the metadata:
   category  "show me a kind of product": "<platform> <leaf category>" for every
             category path with at least 30 items, e.g. "pc gaming keyboards".
             Relevant = items with exactly that path. Metric: precision@10.
+Means come with a query-level bootstrap 95% interval, and differences between
+methods with a paired bootstrap on the same queries.
 Also reported: queries with no result, ms per query, and how many of the exact
 nearest neighbours the HNSW index returns (ANN recall@10).
 """
@@ -33,7 +35,8 @@ from serving.embedding import MODEL, FastEmbedder  # noqa: E402
 from serving.repository import PostgresRepository  # noqa: E402
 from serving.service import Service  # noqa: E402
 
-K, SEED, N_DESCRIBE, QUERY_WORDS, MIN_CATEGORY = 10, 0, 1000, 12, 30
+K, SEED, N_DESCRIBE, QUERY_WORDS, MIN_CATEGORY, N_BOOT = 10, 0, 1000, 12, 30, 1000
+PAIRS = (("semantic", "keyword"), ("semantic", "keyword_any"), ("hybrid", "semantic"))
 META = REPO / "data" / "raw" / "meta" / "meta_Video_Games.jsonl"
 WORD = re.compile(r"[a-z0-9]+")
 METHODS = ("keyword", "keyword_any", "semantic", "hybrid")   # keyword_any: offline only, any word may match
@@ -81,10 +84,25 @@ def score(kind: str, got: list[str], relevant: list[str]) -> float:
     return 0.0
 
 
+def ci95(vals, seed=SEED):
+    """Query-level bootstrap: 95% interval of the mean."""
+    import numpy as np
+    v = np.asarray(vals, dtype=float)
+    idx = np.random.default_rng(seed).integers(0, len(v), size=(N_BOOT, len(v)))
+    return [float(x) for x in np.percentile(v[idx].mean(axis=1), [2.5, 97.5])]
+
+
+def paired(a, b):
+    """Same queries, two methods: mean difference and its bootstrap interval."""
+    d = [x - y for x, y in zip(a, b)]
+    lo, hi = ci95(d)
+    return {"mean_diff": statistics.fmean(d), "ci95": [lo, hi], "significant": lo > 0 or hi < 0}
+
+
 def run(svc: Service, repo: PostgresRepository, queries: dict) -> dict:
     out = {}
     for kind, qs in queries.items():
-        res = {"queries": len(qs)}
+        res, per = {"queries": len(qs)}, {}
         vecs = svc.embedder.embed([q["query"] for q in qs])
         for mode in METHODS:
             vals, empty, ms = [], 0, []
@@ -96,10 +114,14 @@ def run(svc: Service, repo: PostgresRepository, queries: dict) -> dict:
                 ms.append((time.perf_counter() - t0) * 1000)
                 empty += not got
                 vals.append(score(kind, got, q["relevant"]))
-            m = {"mean": statistics.fmean(vals), "no_result": empty, "ms_p50": statistics.median(ms)}
+            per[mode] = vals
+            m = {"mean": statistics.fmean(vals), "ci95": ci95(vals), "no_result": empty,
+                 "ms_p50": statistics.median(ms)}
             if kind == "describe":
-                m["hit@10"] = statistics.fmean(v > 0 for v in vals)
+                hits = [float(v > 0) for v in vals]
+                m["hit@10"], m["hit@10_ci95"] = statistics.fmean(hits), ci95(hits)
             res[mode] = m
+        res["paired"] = {f"{a} - {b}": paired(per[a], per[b]) for a, b in PAIRS}
         overlap = []                                  # HNSW vs exact search, same vectors
         for v in vecs:
             ann = {x["item_id"] for x in repo.semantic_search(v, K)}
