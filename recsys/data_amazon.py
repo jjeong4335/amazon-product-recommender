@@ -13,6 +13,7 @@ The data are reviews, not a full purchase history: an "interaction" means
 the user reviewed the item.
 """
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -98,15 +99,30 @@ def _as_price(x) -> float | None:
 
 KINDS = ("game", "console", "accessory", "other")
 
+# Titles that can only be hardware. Sellers sometimes file accessories under a "Games"
+# category (a PS5 stand under "PlayStation 2 > Games"), so the title overrides it.
+# Checked against every title in the catalogue: game titles such as "Jewel Case",
+# "Standard Edition", "Mickey Mouse", "(No Headset)" or "Mount & Blade" do not match.
+HARDWARE_TITLE = re.compile(r"""\b(
+    charg(?:er|ers|ing)\b | cooling | wall\ mount | screen\ protectors? | docks?\b | docking | thumb\ ?grips? |
+    joy-?cons? | hdmi | usb\b | cables? | adapters? | batter(?:y|ies) | power\ supply | keyboards? | (?<!mickey\ )mouse(?!\ trap) | mice |
+    (?<!no\ )headsets?(?!\ bundle) | headphones? | earbuds | (?:carrying|protective|storage|replacement|hard|travel)\ case |
+    stand\ (?:for|with) | (?:ps5|ps4|switch|xbox|controller|vertical|horizontal|base|charging|cooling)\ stand | accessor(?:y|ies) | controllers?\ (?:for|compatible) |
+    wireless\ (?:\w+\ ){0,3}controller | pro\ controller | gamepad | joystick | console\ system | handheld\ (?:\w+\ ){0,3}console |
+    cup\ holder | strap | skins?\ (?:for|sticker|decal) | decals? | silicone | memory\ card | sd\ card | microsd |
+    steering\ wheel | racing\ wheel | pedals | faceplate | shell\ replacement | repair\ kit
+)\b""", re.I | re.X)
 
-def item_kind(categories) -> str:
-    """game / console / accessory / other, from the category path.
+
+def item_kind(categories, title: str | None = None) -> str:
+    """game / console / accessory / other, from the category path, corrected by the title.
     The Video_Games category also holds hardware: in the last 180 days of the
     timestamp split, 83 of the 100 most reviewed products are accessories."""
     path = list(categories) if isinstance(categories, (list, tuple)) else []
     s = set(path)
+    hardware_title = bool(title and HARDWARE_TITLE.search(title))
     if "Games" in s or "Digital Games" in s or (len(path) > 1 and "Digital Content" in path[1]):
-        return "game"
+        return "accessory" if hardware_title else "game"
     if "Consoles" in s:
         return "console"
     if "Accessories" in s or "Virtual Reality" in s:

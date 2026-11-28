@@ -73,7 +73,7 @@ def build_tables(all_df: pd.DataFrame, meta: pd.DataFrame | None, model_name: st
         items["platform"] = items["item_id"].map(cats)
         items["price"] = items["item_id"].map(m["price"])
         items["image_url"] = items["item_id"].map(m["image_url"]) if "image_url" in m else None
-        items["kind"] = items["item_id"].map(m["categories"]).map(item_kind)
+        items["kind"] = [item_kind(c, t) for c, t in zip(items["item_id"].map(m["categories"]), items["title"])]
     else:
         items["title"], items["main_category"], items["platform"], items["price"] = "", None, None, None
         items["image_url"], items["kind"] = None, None

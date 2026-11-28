@@ -128,3 +128,19 @@ def test_main_image_prefers_main_variant_and_https():
 ])
 def test_item_kind(path, kind):
     assert da.item_kind(path) == kind
+
+
+@pytest.mark.parametrize("title, kind", [
+    ("KICKDOT PS5 Stand with 3 Adjustable Cooling Fan, Dual Fast PS5 Controller Charging Station", "accessory"),
+    ("NexiGo PS5 Wall Mount Kit with Charging Station", "accessory"),
+    ("Mumba Nintendo Switch Screen Protector, Premium HD Clear Tempered Glass", "accessory"),
+    ("Stronghold Crusader (Jewel Case) - PC", "game"),
+    ("RiME - Nintendo Switch Standard Edition", "game"),
+    ("Castle of Illusion starring Mickey Mouse - Sega Genesis", "game"),
+    ("SOCOM U.S. Navy Seals (No Headset) - PlayStation 2", "game"),
+    ("Mount & Blade 2: Bannerlord - Xbox Series X", "game"),
+    ("Blacksad: Under The Skin Limited Edition (Xb1) - Xbox One", "game"),
+])
+def test_item_kind_title_overrides_a_wrong_games_category(title, kind):
+    # sellers file some accessories under "... > Games"; the title corrects that
+    assert da.item_kind(["Video Games", "Legacy Systems", "PlayStation Systems", "PlayStation 2", "Games"], title) == kind

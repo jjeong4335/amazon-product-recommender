@@ -24,7 +24,7 @@ def main():
     parts = da.load_split("timestamp", da.CATEGORY)
     all_df = pd.concat(parts.values(), ignore_index=True)
     meta = da.load_meta(da.CATEGORY, items=set(all_df["itemId"]))
-    meta["kind"] = meta["categories"].map(da.item_kind)
+    meta["kind"] = [da.item_kind(c, t) for c, t in zip(meta["categories"], meta["title"])]
     trending = ex.build_trending(all_df, meta.set_index("itemId")["kind"])
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
         cur.execute((REPO / "sql" / "schema.sql").read_text())          # adds new columns / tables if missing
