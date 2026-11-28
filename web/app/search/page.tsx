@@ -170,7 +170,10 @@ export default function SearchPage() {
 
       {active && (
         <section>
-          <h2>{submitted ? `Results for “${submitted}”` : "Most reviewed matches"}</h2>
+          <h2>{submitted ? `Results for “${submitted}”` : "Results"}</h2>
+          <p className="muted small">
+            {submitted ? "Closest matches first." : "Most reviewed in the last six months first."}
+          </p>
           <Status loading={loading && !results} error={error}
                   empty={results && results.length === 0 ? "Nothing matches these filters. Remove one to see more." : null} />
           {results && results.length > 0 && <ItemList items={results} testId="search-results" ranked={false} />}
