@@ -42,6 +42,9 @@ def build() -> dict:
     cat, desc = se["results"]["category"], se["results"]["describe"]
     return {
         "candidates_per_user": round(ev["models"]["ranker"]["candidates"]["avg_per_user"]),
+        # ratio of the unrounded coverages (rounding first would give 85 instead of 91)
+        "ranker_coverage_ratio": round(ev["models"]["ranker"]["test"]["coverage"]
+                                       / ev["models"]["recent_popular"]["test"]["coverage"]),
         "data": {"users": users, "items": items, "interactions": rows,
                  "eval_users": ev["cold_start"]["test"]["eval_users"],
                  "cold_share": r4(ev["cold_start"]["test"]["excluded_share"])},

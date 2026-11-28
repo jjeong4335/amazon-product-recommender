@@ -14,8 +14,6 @@ const signed = (x: number) => (x >= 0 ? `+${f3(x)}` : `−${f3(-x)}`);
 export default function Landing() {
   const board = R.leaderboard;
   const [first, second] = board;
-  const ranker = board.find((b) => b.model === "ranker")!;
-  const recent = board.find((b) => b.model === "recent_popular")!;
   const boardRows: Bar[] = board.map((b) => ({
     label: b.name,
     note: b.personalised ? `different list per player, covers ${pct(b.coverage)} of the catalogue`
@@ -54,7 +52,7 @@ export default function Landing() {
           The two-stage ranker and the 180-day popularity list are statistically tied (difference{" "}
           {signed(R.ranker_vs_recent.diff)}, interval {signed(R.ranker_vs_recent.ci[0])} to{" "}
           {signed(R.ranker_vs_recent.ci[1])}). The popularity list shows everyone the same ten games; the ranker
-          personalises across {Math.round(ranker.coverage / recent.coverage)}× more of the catalogue, and beats matrix
+          personalises across {R.ranker_coverage_ratio}× more of the catalogue, and beats matrix
           factorisation by {signed(R.ranker_vs_als.diff)}.
         </p>
         <div className="actions">

@@ -2,7 +2,7 @@
 
 **What:** recommends video games to Amazon users, from simple popularity up to a LightGBM ranker over ALS / ItemKNN / recency candidates, served by FastAPI + PostgreSQL (pgvector), with a Next.js + TypeScript web app (search, product pages, sign-in, wishlist) tested end to end with Playwright.
 **Data:** Amazon Reviews 2023, Video_Games 5-core (94,762 users, 25,612 items, 814,586 reviews), official time-based split.
-**Result:** on the leakage-free time split, a plain "most reviewed in the last 180 days" list (NDCG@10 0.0204) beat every personalised model, including the first ranker (0.0139). Redesigning the ranker's candidates around that finding lifted it to 0.0210 (+51%): level with the recency list (paired difference not significant) while covering 85× more of the catalogue, and +0.0112 NDCG@10 over ALS. Every number here is generated from [`results/`](results/).
+**Result:** on the leakage-free time split, a plain "most reviewed in the last 180 days" list (NDCG@10 0.0204) beat every personalised model, including the first ranker (0.0139). Redesigning the ranker's candidates around that finding lifted it to 0.0210 (+51%): level with the recency list (paired difference not significant) while covering 91× more of the catalogue, and +0.0112 NDCG@10 over ALS. Every number here is generated from [`results/`](results/).
 
 [![CI](https://github.com/jjeong4335/amazon-recsys/actions/workflows/ci.yml/badge.svg)](https://github.com/jjeong4335/amazon-recsys/actions/workflows/ci.yml)
 

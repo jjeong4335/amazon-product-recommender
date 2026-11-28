@@ -1,5 +1,6 @@
 {
   "candidates_per_user": 263,
+  "ranker_coverage_ratio": 91,
   "data": {
     "users": 94762,
     "items": 25612,
