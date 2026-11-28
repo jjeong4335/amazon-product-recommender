@@ -116,7 +116,10 @@ class PostgresRepository:
         rated = self._all("""SELECT d.rated, count(*) AS n FROM item_details d JOIN items i USING (item_id)
                              WHERE d.rated IS NOT NULL AND i.kind = 'game' GROUP BY d.rated ORDER BY count(*) DESC""", ())
         kinds = self._all("SELECT kind, count(*) AS n FROM items WHERE kind <> 'other' GROUP BY kind ORDER BY count(*) DESC", ())
-        return {"systems": systems, "rated": rated, "kinds": kinds}
+        years = self._all("""SELECT extract(year FROM release_date)::int AS year, count(*) AS n FROM item_details
+                             WHERE release_date >= '1990-01-01' AND release_date < '2024-01-01'
+                             GROUP BY 1 ORDER BY 1""", ())
+        return {"systems": systems, "rated": rated, "kinds": kinds, "years": years}
 
     def has_embeddings(self):
         return bool(self._all("SELECT 1 FROM item_embeddings LIMIT 1", ()))

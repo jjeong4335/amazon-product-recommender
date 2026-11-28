@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth";
 type Facets = {
   systems: { system: string; older: boolean; n: number }[];
   rated: { rated: string; n: number }[];
+  years?: { year: number; n: number }[];
 };
 type Filters = { family: string; kind: string; rated_max: string; year_min: string; year_max: string; rating_min: string };
 const NONE: Filters = { family: "", kind: "", rated_max: "", year_min: "", year_max: "", rating_min: "" };
@@ -74,6 +75,13 @@ export default function SearchPage() {
   const hi = filters.year_max ? +filters.year_max : YEAR_TO;
   const yearLabel = !filters.year_min && !filters.year_max ? "any time"
     : `${filters.year_min || YEAR_FROM} to ${filters.year_max || YEAR_TO}`;
+  const maxYear = Math.max(1, ...(facets?.years ?? []).map((r) => r.n));
+  const setYear = (side: "min" | "max", raw: number) => {
+    if (!Number.isFinite(raw)) return;
+    const v = Math.min(YEAR_TO, Math.max(YEAR_FROM, raw));
+    if (side === "min") { const x = Math.min(v, hi); setFilters({ ...filters, year_min: x <= YEAR_FROM ? "" : String(x) }); }
+    else { const x = Math.max(v, lo); setFilters({ ...filters, year_max: x >= YEAR_TO ? "" : String(x) }); }
+  };
   const toggle = (key: keyof Filters, v: string) => setFilters({ ...filters, [key]: filters[key] === v ? "" : v });
   const chips: [keyof Filters, string][] = [
     ["family", FAMILIES.find(([v]) => v === filters.family)?.[1] ?? ""],
@@ -149,19 +157,26 @@ export default function SearchPage() {
             </div>
             <div className="range">
               <span className="filter-label">Released: <strong>{yearLabel}</strong></span>
+              <div className="hist" aria-hidden>
+                {Array.from({ length: YEAR_TO - YEAR_FROM + 1 }, (_, i) => YEAR_FROM + i).map((y) => {
+                  const n = facets?.years?.find((r) => r.year === y)?.n ?? 0;
+                  return <i key={y} className={y >= lo && y <= hi ? "in" : ""} style={{ height: `${(n / maxYear) * 100}%` }} />;
+                })}
+              </div>
               <div className="dual" data-testid="filter-year"
                    style={{ ["--lo" as string]: `${((lo - YEAR_FROM) / (YEAR_TO - YEAR_FROM)) * 100}%`,
                             ["--hi" as string]: `${((hi - YEAR_FROM) / (YEAR_TO - YEAR_FROM)) * 100}%` }}>
                 <input type="range" min={YEAR_FROM} max={YEAR_TO} step={1} aria-label="Released from" value={lo}
-                       data-testid="filter-year-min"
-                       onChange={(e) => { const v = Math.min(+e.target.value, hi);
-                         setFilters({ ...filters, year_min: v <= YEAR_FROM ? "" : String(v) }); }} />
+                       data-testid="filter-year-min" onChange={(e) => setYear("min", +e.target.value)} />
                 <input type="range" min={YEAR_FROM} max={YEAR_TO} step={1} aria-label="Released to" value={hi}
-                       data-testid="filter-year-max"
-                       onChange={(e) => { const v = Math.max(+e.target.value, lo);
-                         setFilters({ ...filters, year_max: v >= YEAR_TO ? "" : String(v) }); }} />
+                       data-testid="filter-year-max" onChange={(e) => setYear("max", +e.target.value)} />
               </div>
-              <div className="ticks"><span>{YEAR_FROM}</span><span>{YEAR_TO}</span></div>
+              <div className="years">
+                <label>From <input type="number" min={YEAR_FROM} max={YEAR_TO} value={lo}
+                                   onChange={(e) => setYear("min", +e.target.value)} /></label>
+                <label>To <input type="number" min={YEAR_FROM} max={YEAR_TO} value={hi}
+                                 onChange={(e) => setYear("max", +e.target.value)} /></label>
+              </div>
             </div>
             <div>
               <p className="filter-label">Rating</p>
