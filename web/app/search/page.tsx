@@ -13,14 +13,14 @@ type Facets = {
   systems: { system: string; older: boolean; n: number }[];
   rated: { rated: string; n: number }[];
 };
-type Filters = { family: string; kind: string; rated_max: string; year_min: string; rating_min: string };
-const NONE: Filters = { family: "", kind: "", rated_max: "", year_min: "", rating_min: "" };
+type Filters = { family: string; kind: string; rated_max: string; year_min: string; year_max: string; rating_min: string };
+const NONE: Filters = { family: "", kind: "", rated_max: "", year_min: "", year_max: "", rating_min: "" };
 const FAMILIES = [["playstation", "PlayStation"], ["xbox", "Xbox"], ["nintendo", "Nintendo"], ["pc", "PC"], ["etc", "Etc"]];
 
 const KINDS = [["game", "Games"], ["console", "Consoles"], ["accessory", "Accessories"]];
 // sliders: the leftmost (or rightmost, for age) position means "any"
 const AGES = ["Early Childhood", "Everyone", "Everyone 10+", "Teen", "Mature", "Adults Only"];
-const YEAR_FROM = 1990, YEAR_TO = 2023;
+const YEAR_FROM = 1990, YEAR_TO = 2023; // released-year slider bounds
 
 export default function SearchPage() {
   const { ready, signedIn } = useAuth();
@@ -69,12 +69,17 @@ export default function SearchPage() {
     };
   }, [submitted, filters, active]);
 
+  const lo = filters.year_min ? +filters.year_min : YEAR_FROM;
+  const hi = filters.year_max ? +filters.year_max : YEAR_TO;
+  const yearLabel = !filters.year_min && !filters.year_max ? "any time"
+    : `${filters.year_min || YEAR_FROM} to ${filters.year_max || YEAR_TO}`;
   const toggle = (key: keyof Filters, v: string) => setFilters({ ...filters, [key]: filters[key] === v ? "" : v });
   const chips: [keyof Filters, string][] = [
     ["family", FAMILIES.find(([v]) => v === filters.family)?.[1] ?? ""],
     ["kind", KINDS.find(([v]) => v === filters.kind)?.[1] ?? ""],
     ["rated_max", filters.rated_max && `Up to ${filters.rated_max}`],
-    ["year_min", filters.year_min && `${filters.year_min} or later`],
+    ["year_min", filters.year_min && `From ${filters.year_min}`],
+    ["year_max", filters.year_max && `Until ${filters.year_max}`],
     ["rating_min", filters.rating_min && `★ ${filters.rating_min}+`],
   ].filter(([, l]) => l) as [keyof Filters, string][];
 
@@ -133,12 +138,19 @@ export default function SearchPage() {
                      value={filters.rated_max ? AGES.indexOf(filters.rated_max) : AGES.length}
                      onChange={(e) => { const i = +e.target.value; setFilters({ ...filters, rated_max: i >= AGES.length ? "" : AGES[i] }); }} />
             </label>
-            <label className="range">
-              <span className="filter-label">Released: <strong>{filters.year_min ? `${filters.year_min} or later` : "any time"}</strong></span>
-              <input type="range" min={YEAR_FROM - 1} max={YEAR_TO} step={1} data-testid="filter-year"
-                     value={filters.year_min || YEAR_FROM - 1}
-                     onChange={(e) => { const y = +e.target.value; setFilters({ ...filters, year_min: y < YEAR_FROM ? "" : String(y) }); }} />
-            </label>
+            <div className="range">
+              <span className="filter-label">Released: <strong>{yearLabel}</strong></span>
+              <div className="dual" data-testid="filter-year">
+                <input type="range" min={YEAR_FROM} max={YEAR_TO} step={1} aria-label="Released from" value={lo}
+                       data-testid="filter-year-min"
+                       onChange={(e) => { const v = Math.min(+e.target.value, hi);
+                         setFilters({ ...filters, year_min: v <= YEAR_FROM ? "" : String(v) }); }} />
+                <input type="range" min={YEAR_FROM} max={YEAR_TO} step={1} aria-label="Released to" value={hi}
+                       data-testid="filter-year-max"
+                       onChange={(e) => { const v = Math.max(+e.target.value, lo);
+                         setFilters({ ...filters, year_max: v >= YEAR_TO ? "" : String(v) }); }} />
+              </div>
+            </div>
             <div>
               <p className="filter-label">Rating</p>
               <div className="pills">
@@ -152,14 +164,16 @@ export default function SearchPage() {
         )}
       </section>
 
-      {active ? (
+      {active && (
         <section>
           <h2>{submitted ? `Results for “${submitted}”` : "Most reviewed matches"}</h2>
           <Status loading={loading && !results} error={error}
                   empty={results && results.length === 0 ? "Nothing matches these filters. Remove one to see more." : null} />
           {results && results.length > 0 && <ItemList items={results} testId="search-results" ranked={false} />}
         </section>
-      ) : ready && (!signedIn || recs?.source === "fallback_cold_start") ? (
+      )}
+
+      {ready && (!signedIn || recs?.source === "fallback_cold_start") ? (
         <Trending note={signedIn ? "Add games to your wishlist and you get your own list here." : undefined} />
       ) : (
         <section>

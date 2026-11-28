@@ -89,7 +89,8 @@ class PostgresRepository:
         from serving.embedding import to_pgvector
         conditions = {"system": "i.system = %s", "kind": "i.kind = %s", "rated": "d.rated = %s", "rated_in": "d.rated = ANY(%s)",
                       "family": f"({FAMILY_SQL}) = %s",
-                      "year_min": "d.release_date >= make_date(%s, 1, 1)", "rating_min": "i.rating >= %s"}
+                      "year_min": "d.release_date >= make_date(%s, 1, 1)",
+                      "year_max": "d.release_date < make_date(%s + 1, 1, 1)", "rating_min": "i.rating >= %s"}
         where = ["i.title <> ''"] + [sql for f, sql in conditions.items() if filters.get(f) is not None]
         params = [filters[f] for f in conditions if filters.get(f) is not None]
         cols = """i.item_id, i.title, i.platform, i.image_url, i.rating::float8 AS rating, i.rating_count"""

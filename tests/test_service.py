@@ -102,6 +102,9 @@ def test_browse_validates_filters_and_embeds_only_with_a_query():
     with pytest.raises(ValueError):
         svc.browse("", 5, rated_max="R")
     assert svc.browse("", 5, family="nintendo")["filters"] == {"family": "nintendo"}
+    assert svc.browse("", 5, year_min=2010, year_max=2015)["filters"] == {"year_min": 2010, "year_max": 2015}
+    with pytest.raises(ValueError):
+        svc.browse("", 5, year_min=2016, year_max=2015)
     with pytest.raises(ValueError):
         svc.browse("", 5, family="sega")
 
