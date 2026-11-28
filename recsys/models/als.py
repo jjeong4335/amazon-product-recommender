@@ -1,0 +1,64 @@
+"""Implicit-feedback matrix factorization (ALS), Hu, Koren & Volinsky (2008).
+
+Every rating is treated as "watched" (preference p = 1) with confidence
+c = 1 + alpha * rating, so a 5-star rating counts more than a 2-star one but
+both say the user chose the movie. Alternating least squares: fix the item
+factors and solve each user's ridge regression exactly, then the other way
+round. Written with numpy so every step can be explained in an interview.
+"""
+import numpy as np
+
+from recsys.models.base import Recommender
+
+
+class ALS(Recommender):
+    name = "als"
+
+    def __init__(self, factors: int = 64, reg: float = 0.1, alpha: float = 10.0,
+                 iterations: int = 15, seed: int = 0):
+        self.factors, self.reg, self.alpha = factors, reg, alpha
+        self.iterations, self.seed = iterations, seed
+
+    def _fit(self, train, movies):
+        rng = np.random.default_rng(self.seed)
+        n_u, n_i = self.ratings.shape
+        self.U = rng.normal(0, 0.01, (n_u, self.factors))
+        self.V = rng.normal(0, 0.01, (n_i, self.factors))
+        conf_ui = self.ratings.copy()
+        conf_ui.data = 1.0 + self.alpha * conf_ui.data           # users x items
+        conf_iu = conf_ui.T.tocsr()
+        self.loss_history = []
+        for _ in range(self.iterations):
+            self.U = self._solve(conf_ui, self.V)
+            self.V = self._solve(conf_iu, self.U)
+            self.loss_history.append(self._loss(conf_ui))
+
+    def _solve(self, conf, Y):
+        """For each row x: (YtY + Y_x^T (C_x - I) Y_x + reg I) x = Y_x^T C_x 1."""
+        f = Y.shape[1]
+        YtY = Y.T @ Y
+        reg = self.reg * np.eye(f)
+        X = np.zeros((conf.shape[0], f))
+        for row in range(conf.shape[0]):
+            start, end = conf.indptr[row], conf.indptr[row + 1]
+            if start == end:
+                continue
+            idx, c = conf.indices[start:end], conf.data[start:end]
+            Yx = Y[idx]
+            A = YtY + (Yx.T * (c - 1.0)) @ Yx + reg
+            b = Yx.T @ c
+            X[row] = np.linalg.solve(A, b)
+        return X
+
+    def _loss(self, conf_ui) -> float:
+        """Weighted squared error on observed cells + the unobserved part via the
+        YtY trick + regularisation (monotone non-increasing under exact ALS)."""
+        pred = self.U @ self.V.T
+        r, c = conf_ui.nonzero()
+        w = np.asarray(conf_ui[r, c]).ravel()
+        observed = np.sum(w * (1 - pred[r, c]) ** 2)
+        unobserved = np.sum(pred ** 2) - np.sum(pred[r, c] ** 2)
+        return float(observed + unobserved + self.reg * (np.sum(self.U ** 2) + np.sum(self.V ** 2)))
+
+    def scores(self, user_rows):
+        return self.U[user_rows] @ self.V.T
