@@ -25,7 +25,8 @@ import pandas as pd
 from recsys import data_amazon as da
 from recsys.env import run_info
 from recsys.metrics import bootstrap_ci, coverage, paired_bootstrap, per_user
-from recsys.models import ALS, ItemKNN, Popular
+from recsys import ranker as rk
+from recsys.models import ALS, ItemKNN, Popular, RecentPopular
 
 K = 10
 SEED = 0
@@ -36,11 +37,16 @@ OUT = Path(__file__).resolve().parents[1] / "results"
 
 GRIDS = {
     "popular": (Popular, {}),
-    "item_knn": (ItemKNN, {"neighbors": [50, 200], "shrink": [10]}),
-    "als": (ALS, {"factors": [32, 64], "reg": [0.1], "alpha": [10]}),   # full grid: stage 3
+    "recent_popular": (RecentPopular, {"days": [180]}),
+    "item_knn": (ItemKNN, {"neighbors": [50, 200, 400], "shrink": [10]}),
+    # 8 settings: factors x reg, plus a higher confidence weight for the two larger models
+    "als": (ALS, [{"factors": f, "reg": r, "alpha": 10} for f in (32, 64, 128) for r in (0.01, 0.1)]
+                 + [{"factors": f, "reg": 0.1, "alpha": 40} for f in (64, 128)]),
 }
+RANKER_GRID = [{"num_leaves": 15, "min_child_samples": 50}, {"num_leaves": 63, "min_child_samples": 50}]
 # comparisons reported with a paired bootstrap (model A minus model B on the same users)
-PAIRS = [("als", "popular"), ("item_knn", "popular"), ("als", "item_knn")]
+PAIRS = [("ranker", "als"), ("ranker", "item_knn"), ("als", "popular"), ("item_knn", "popular"),
+         ("als", "item_knn")]
 
 
 def relevant_items(part: pd.DataFrame, history: pd.DataFrame) -> tuple[dict, int]:
@@ -75,40 +81,115 @@ def score(model, history: pd.DataFrame, part: pd.DataFrame, n_boot: int = N_BOOT
     return {"summary": summary, "per_user": pu}
 
 
-def grid(params: dict):
+def grid(params):
+    if isinstance(params, list):          # an explicit list of settings
+        yield from params
+        return
     keys = list(params)
     for values in itertools.product(*(params[k] for k in keys)):
         yield dict(zip(keys, values))
 
 
-def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOOT, log=print) -> dict:
+def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOOT, log=print,
+        meta: pd.DataFrame | None = None, ranker_grid: list | None = RANKER_GRID) -> dict:
     cold = da.cold_start(parts)
     p = da.drop_cold(parts)
     train_valid = pd.concat([p["train"], p["valid"]], ignore_index=True)
     report = {"run": run_info(SEED), "k": K, "selection_metric": SELECT_BY, "n_boot": n_boot,
               "cold_start": cold, "models": {}, "paired": {}}
-    per_user_test = {}
+    per_user_test, best_params = {}, {}
     for name, (cls, params) in grids.items():
         tried = []
         for prm in grid(params) if params else [{}]:
             t0 = time.perf_counter()
-            m = cls(**prm).fit(p["train"])
+            m = (cls(**prm, verbose=True) if cls is ALS else cls(**prm)).fit(p["train"])  # ALS prints progress
             fit_s = time.perf_counter() - t0
             v = score(m, p["train"], p["valid"], VALID_BOOT)["summary"]
-            tried.append({"params": prm, "valid": v, "fit_seconds": round(fit_s, 2)})
+            entry = {"params": prm, "valid": v, "fit_seconds": round(fit_s, 2)}
+            if hasattr(m, "loss_parts"):          # ALS: objective parts at the last iteration
+                entry["loss"] = m.loss_parts[-1]
+            tried.append(entry)
             log(f"  {name:9s} {prm} valid {SELECT_BY}={v[SELECT_BY]['mean']:.4f} fit {fit_s:.1f}s")
         best = max(tried, key=lambda t: t["valid"][SELECT_BY]["mean"])
         final = cls(**best["params"]).fit(train_valid)         # same data range for every model
         test = score(final, train_valid, p["test"], n_boot)      # the only test evaluation
         per_user_test[name] = test["per_user"]
         report["models"][name] = {"best_params": best["params"], "grid": tried, "test": test["summary"]}
+        best_params[name] = best["params"]
         log(f"{name:9s} best {best['params']} test {SELECT_BY}={test['summary'][SELECT_BY]['mean']:.4f}")
+    if ranker_grid and {"als", "item_knn"} <= set(best_params):
+        try:
+            import lightgbm  # noqa: F401
+        except ImportError:
+            report["ranker_skipped"] = "lightgbm not installed"
+            log("ranker skipped: lightgbm not installed")
+        else:
+            rep_r, pu = run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log)
+            report["models"]["ranker"] = rep_r
+            per_user_test["ranker"] = pu
     for a, b in PAIRS:
         if a in per_user_test and b in per_user_test:
             report["paired"][f"{a} - {b}"] = {
                 metric: paired_bootstrap(per_user_test[a][metric], per_user_test[b][metric], n_boot, SEED)
                 for metric in per_user_test[a]}
     return report
+
+
+def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
+    """Two-stage model: see recsys/ranker.py for the protocol."""
+    # stage 1 on train; labels from valid, split into A (fit) and B (early stopping, settings)
+    als = ALS(**best_params["als"]).fit(p["train"])
+    knn = ItemKNN(**best_params["item_knn"]).fit(p["train"])
+    rel_valid, _ = relevant_items(p["valid"], p["train"])
+    users_a, users_b = split_users_checked(rel_valid)
+    feats = rk.CandidateFeatures(als, knn, p["train"], meta)
+    cand_a = rk.label(feats.build(users_a), rel_valid)
+    cand_b = rk.label(feats.build(users_b), rel_valid)
+    train_a, dropped_a = rk.training_groups(cand_a)
+    stop_b, dropped_b = rk.training_groups(cand_b)
+    rel_b = {u: rel_valid[u] for u in users_b}
+    tried = []
+    for prm in ranker_grid:
+        model = rk.fit_ranker(train_a, stop_b, prm, SEED)
+        recs_b = rk.rank_with(model, cand_b, K)              # all B users, not only those with positives
+        v = float(np.mean(list(per_user(recs_b, rel_b, K)[SELECT_BY].values())))
+        tried.append({"params": prm, "valid_b": {SELECT_BY: v}, "best_iteration": int(model.best_iteration_ or 0),
+                      "model": model})
+        log(f"  ranker    {prm} valid-B {SELECT_BY}={v:.4f} trees {model.best_iteration_}")
+    best = max(tried, key=lambda t: t["valid_b"][SELECT_BY])
+
+    # test: stage 1 refit on train + valid, candidates and features rebuilt, scored once
+    als_t = ALS(**best_params["als"]).fit(train_valid)
+    knn_t = ItemKNN(**best_params["item_knn"]).fit(train_valid)
+    rel_test, emptied = relevant_items(p["test"], train_valid)
+    cand_t = rk.CandidateFeatures(als_t, knn_t, train_valid, meta).build(list(rel_test))
+    t0 = time.perf_counter()
+    recs = rk.rank_with(best["model"], cand_t, K)
+    ms = (time.perf_counter() - t0) / max(len(rel_test), 1) * 1000
+    pu = per_user(recs, rel_test, K)
+    summary = {}
+    for metric, by_user in pu.items():
+        vals = np.array(list(by_user.values()))
+        summary[metric] = {"mean": float(vals.mean()), "ci95": list(bootstrap_ci(vals, n_boot, SEED))}
+    summary.update({"coverage": coverage(recs, rel_test, K, len(als_t.item_ids)), "ms_per_user": ms,
+                    "users": len(rel_test), "users_with_only_repeats": emptied})
+    importance = dict(zip(rk.FEATURES, (int(x) for x in best["model"].feature_importances_)))
+    log(f"ranker    best {best['params']} test {SELECT_BY}={summary[SELECT_BY]['mean']:.4f}")
+    return {"best_params": best["params"], "candidate_models": best_params,
+            "grid": [{k: v for k, v in t.items() if k != "model"} for t in tried],
+            "candidates": {"n": rk.N_CANDIDATES, "rrf_k": rk.RRF_K,
+                           "recall@100_valid": rk.candidate_recall(pd.concat([cand_a, cand_b]), rel_valid),
+                           "recall@100_test": rk.candidate_recall(cand_t, rel_test)},
+            "training_groups": {"users_A": len(users_a), "users_B": len(users_b),
+                                "A_dropped_no_positive": dropped_a, "B_dropped_no_positive": dropped_b},
+            "feature_importance_splits": importance,
+            "test": summary}, pu
+
+
+def split_users_checked(rel_valid: dict) -> tuple[list, list]:
+    a, b = rk.split_users(rel_valid, SEED)
+    assert not set(a) & set(b)
+    return a, b
 
 
 def _fmt(cell: dict) -> str:
@@ -136,6 +217,16 @@ def results_markdown(reports: dict[str, dict | None]) -> str:
             t = m["test"]
             lines.append(f"| {name} | {_fmt(t[f'recall@{K}'])} | {_fmt(t[f'ndcg@{K}'])} | "
                          f"{t['coverage']:.4f} | {t['ms_per_user']:.2f} | {m['best_params'] or '-'} |")
+        r = rep["models"].get("ranker")
+        if r:
+            c, tg = r["candidates"], r["training_groups"]
+            lines += ["", f"Ranker candidates: RRF (k={c['rrf_k']}) of ALS + ItemKNN top {c['n']}; "
+                      f"candidate Recall@{c['n']} = {c['recall@100_test']:.4f} on test (the ceiling for the ranker). "
+                      f"Training users A/B = {tg['users_A']:,}/{tg['users_B']:,}; dropped from training for having no "
+                      f"positive candidate: {tg['A_dropped_no_positive']:,}/{tg['B_dropped_no_positive']:,} "
+                      "(still scored in every evaluation)."]
+        elif rep.get("ranker_skipped"):
+            lines += ["", f"Ranker: not run ({rep['ranker_skipped']})."]
         if rep["paired"]:
             lines += ["", "Paired differences (same users):", "",
                       "| comparison | ΔRecall@10 | ΔNDCG@10 |", "|---|---|---|"]
@@ -148,6 +239,36 @@ def results_markdown(reports: dict[str, dict | None]) -> str:
                 lines.append(f"| {pair} | " + " | ".join(cells) + " |")
         lines.append("")
     return "\n".join(lines)
+
+
+def write_als_tuning(rep: dict, split: str):
+    """ALS settings vs objective parts and validation metrics: the overfitting check.
+    Writes results/als_tuning_<split>.json and .png (x = factors, one line per reg/alpha)."""
+    rows = [{**g["params"], **g.get("loss", {}),
+             f"valid_{SELECT_BY}": g["valid"][SELECT_BY]["mean"],
+             f"valid_recall@{K}": g["valid"][f"recall@{K}"]["mean"], "fit_seconds": g["fit_seconds"]}
+            for g in rep["models"].get("als", {}).get("grid", [])]
+    if not rows:
+        return
+    (OUT / f"als_tuning_{split}.json").write_text(json.dumps(rows, indent=2))
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    df = pd.DataFrame(rows)
+    fig, axes = plt.subplots(1, 3, figsize=(13, 3.6))
+    for (reg, alpha), g in df.groupby(["reg", "alpha"]):
+        g = g.sort_values("factors")
+        lab = f"reg={reg}, alpha={alpha}"
+        axes[0].plot(g["factors"], g["reconstruction"], marker="o", label=lab)
+        axes[1].plot(g["factors"], g[f"valid_{SELECT_BY}"], marker="o", label=lab)
+        axes[2].plot(g["factors"], g[f"valid_recall@{K}"], marker="o", label=lab)
+    for ax, t in zip(axes, ["train reconstruction loss", f"valid NDCG@{K}", f"valid Recall@{K}"]):
+        ax.set_title(t); ax.set_xlabel("factors"); ax.set_xscale("log", base=2)
+    axes[0].legend(fontsize=7)
+    fig.suptitle(f"ALS settings ({split} split): lower train loss with flat or falling valid metrics = overfitting (loss only comparable within the same reg and alpha)")
+    fig.tight_layout()
+    fig.savefig(OUT / f"als_tuning_{split}.png", dpi=120)
+    plt.close(fig)
 
 
 def write_markdown():
@@ -166,7 +287,10 @@ def main():
     args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
     if not args.report:
-        rep = run(da.load_split(args.split, args.category))
+        parts = da.load_split(args.split, args.category)
+        meta = da.load_meta(args.category) if da.meta_path(args.category).exists() else None
+        rep = run(parts, meta=meta)
+        write_als_tuning(rep, args.split)
         rep["split"], rep["category"] = args.split, args.category
         (OUT / f"eval_{args.split}.json").write_text(json.dumps(rep, indent=2, default=str))
     write_markdown()
