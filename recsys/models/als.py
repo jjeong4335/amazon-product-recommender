@@ -53,11 +53,15 @@ class ALS(Recommender):
     def _loss(self, conf_ui) -> float:
         """Weighted squared error on observed cells + the unobserved part via the
         YtY trick + regularisation (monotone non-increasing under exact ALS)."""
-        pred = self.U @ self.V.T
-        r, c = conf_ui.nonzero()
-        w = np.asarray(conf_ui[r, c]).ravel()
-        observed = np.sum(w * (1 - pred[r, c]) ** 2)
-        unobserved = np.sum(pred ** 2) - np.sum(pred[r, c] ** 2)
+        # never builds the dense users x items matrix (94k x 25k = 19 GB on Amazon):
+        # sum of all squared predictions = sum((UtU) * (VtV)); observed cells are
+        # computed only where a rating exists.
+        coo = conf_ui.tocoo()
+        r, c, w = coo.row, coo.col, coo.data
+        pred_obs = np.einsum("ij,ij->i", self.U[r], self.V[c])
+        observed = np.sum(w * (1 - pred_obs) ** 2)
+        all_sq = np.sum((self.U.T @ self.U) * (self.V.T @ self.V))
+        unobserved = all_sq - np.sum(pred_obs ** 2)
         return float(observed + unobserved + self.reg * (np.sum(self.U ** 2) + np.sum(self.V ** 2)))
 
     def scores(self, user_rows):
