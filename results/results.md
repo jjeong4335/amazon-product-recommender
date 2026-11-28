@@ -4,24 +4,26 @@ Test part of each official split, scored once per model after tuning on valid. M
 
 ## timestamp (main)
 
-Run 2026-11-28T03:55:27+00:00 on 8 CPUs / 8.6 GB. Cold start excluded from test: 1,784 new users, 1,542 new items, 24,488 rows (56.6%). Users evaluated: 10,049.
+Run 2026-11-28T05:24:40+00:00 on 8 CPUs / 8.6 GB. Cold start excluded from test: 1,784 new users, 1,542 new items, 24,488 rows (56.6%). Users evaluated: 10,049.
 
 | model | Recall@10 | NDCG@10 | coverage | ms/user | settings |
 |---|---|---|---|---|---|
-| popular | 0.0062 [0.0048, 0.0076] | 0.0035 [0.0027, 0.0043] | 0.0008 | 0.22 | - |
-| recent_popular | 0.0322 [0.0293, 0.0353] | 0.0204 [0.0186, 0.0225] | 0.0007 | 0.26 | {'days': 180} |
-| item_knn | 0.0106 [0.0089, 0.0122] | 0.0064 [0.0053, 0.0074] | 0.6410 | 0.16 | {'neighbors': 400, 'shrink': 10} |
+| popular | 0.0062 [0.0048, 0.0076] | 0.0035 [0.0027, 0.0043] | 0.0008 | 0.49 | - |
+| recent_popular | 0.0322 [0.0293, 0.0353] | 0.0204 [0.0186, 0.0225] | 0.0007 | 0.60 | {'days': 180} |
+| item_knn | 0.0106 [0.0089, 0.0122] | 0.0064 [0.0053, 0.0074] | 0.6410 | 0.27 | {'neighbors': 400, 'shrink': 10} |
 | als | 0.0152 [0.0133, 0.0173] | 0.0098 [0.0085, 0.0112] | 0.1357 | 0.23 | {'factors': 128, 'reg': 0.1, 'alpha': 10} |
-| ranker | 0.0229 [0.0205, 0.0254] | 0.0139 [0.0124, 0.0154] | 0.1881 | 0.11 | {'num_leaves': 15, 'min_child_samples': 50} |
+| ranker | 0.0353 [0.0324, 0.0384] | 0.0210 [0.0191, 0.0229] | 0.0594 | 0.12 | {'num_leaves': 15, 'min_child_samples': 50} |
 
-Ranker candidates: RRF (k=60) of ALS + ItemKNN cut to 100 (first ranker version); candidate recall = 0.0549 on test (the ceiling for the ranker). Training users A/B = 5,701/5,702; dropped from training for having no positive candidate: 4,929/4,998 (still scored in every evaluation).
+Ranker candidates: union of the top 100 from als, item_knn, recent_popular (263 items per user on average); candidate recall = 0.1706 on test (the ceiling for the ranker). Training users A/B = 5,701/5,702; dropped from training for having no positive candidate: 3,810/3,869 (still scored in every evaluation).
 
 Paired differences (same users):
 
 | comparison | ΔRecall@10 | ΔNDCG@10 |
 |---|---|---|
-| ranker - als | +0.0077 [+0.0053, +0.0099] | +0.0041 [+0.0025, +0.0057] |
-| ranker - item_knn | +0.0123 [+0.0099, +0.0146] | +0.0076 [+0.0060, +0.0090] |
+| ranker - recent_popular | +0.0031 [+0.0000, +0.0062] | +0.0006 [-0.0015, +0.0025] (n.s.) |
+| ranker - als | +0.0201 [+0.0167, +0.0233] | +0.0112 [+0.0093, +0.0133] |
+| ranker - item_knn | +0.0247 [+0.0215, +0.0279] | +0.0146 [+0.0127, +0.0166] |
+| recent_popular - als | +0.0169 [+0.0136, +0.0206] | +0.0106 [+0.0086, +0.0131] |
 | als - popular | +0.0090 [+0.0069, +0.0113] | +0.0063 [+0.0049, +0.0077] |
 | item_knn - popular | +0.0044 [+0.0023, +0.0065] | +0.0028 [+0.0015, +0.0041] |
 | als - item_knn | +0.0047 [+0.0028, +0.0066] | +0.0034 [+0.0022, +0.0047] |

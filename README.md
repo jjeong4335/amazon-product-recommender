@@ -2,7 +2,7 @@
 
 **What:** recommends video games to Amazon users, from simple popularity up to a LightGBM ranker over ALS / ItemKNN / recency candidates, served by FastAPI + PostgreSQL.
 **Data:** Amazon Reviews 2023, Video_Games 5-core (94,762 users, 25,612 items, 814,586 reviews), official time-based split.
-**Result so far:** on the leakage-free time split, a plain "most reviewed in the last 180 days" list (NDCG@10 0.0204) beat every personalised model, including the first ranker (0.0139). That finding drove a candidate redesign that raises the ranker's ceiling from 8.3% to 23.2% of answers reachable. Every number here is generated from [`results/`](results/).
+**Result:** on the leakage-free time split, a plain "most reviewed in the last 180 days" list (NDCG@10 0.0204) beat every personalised model, including the first ranker (0.0139). Redesigning the ranker's candidates around that finding lifted it to 0.0210 (+51%): level with the recency list (paired difference not significant) while covering 85× more of the catalogue, and +0.0112 NDCG@10 over ALS. Every number here is generated from [`results/`](results/).
 
 [![CI](https://github.com/jjeong4335/amazon-recsys/actions/workflows/ci.yml/badge.svg)](https://github.com/jjeong4335/amazon-recsys/actions/workflows/ci.yml)
 
@@ -32,11 +32,11 @@ Full tables, paired comparisons and run details: [`results/results.md`](results/
 | popular | 0.0035 [0.0027, 0.0043] | 0.0062 |
 | item_knn | 0.0064 [0.0053, 0.0074] | 0.0106 |
 | als | 0.0098 [0.0085, 0.0112] | 0.0152 |
-| ranker, first version | 0.0139 [0.0124, 0.0154] | 0.0229 |
-| **recent_popular (180 days)** | **0.0204 [0.0186, 0.0225]** | **0.0322** |
-| ranker, current candidates | TBD (re-run pending) | TBD |
+| ranker, first version (RRF of ALS + ItemKNN, 100 candidates) | 0.0139 [0.0124, 0.0154] | 0.0229 |
+| recent_popular (180 days) | 0.0204 [0.0186, 0.0225] | 0.0322 |
+| **ranker, current (union of 3 × top 100 + recency features)** | **0.0210 [0.0191, 0.0229]** | **0.0353** |
 
-Paired on the same users, the first ranker beat ALS by +0.0041 NDCG@10 [+0.0025, +0.0057].
+Paired on the same 10,049 users: ranker − ALS = +0.0112 NDCG@10 [+0.0093, +0.0133]; ranker − recent_popular = +0.0006 [−0.0015, +0.0025], not significant. The ranker matches the recency list's accuracy while personalising: its top 10s cover 5.94% of the catalogue against 0.07% for the single recency list. The most-used features are item popularity and recent popularity.
 
 **`last_out` split (comparison with papers).** Each user's last two reviews are valid/test; other users' later reviews stay in training.
 
@@ -62,7 +62,7 @@ The first ranker used an RRF merge of ALS + ItemKNN cut to 100 candidates. Only 
 | RecentPopular top 100 alone | 15.9% |
 | **union of top 100 from ALS, ItemKNN, RecentPopular (current)** | **23.2%** |
 
-The ranker now uses the union (about 260 items per user) plus recency features (`recent_score`, `recent_rank`).
+The ranker now uses the union (about 260 items per user) plus recency features (`recent_score`, `recent_rank`). On test the candidate recall rose from 5.5% to 17.1%, and users with no positive candidate fell from 87% to 67% of the training set.
 
 ### ALS at Amazon scale
 
