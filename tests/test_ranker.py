@@ -35,9 +35,11 @@ def test_candidate_features_come_from_history_only(parts):
     p = da.drop_cold(parts)
     als = ALS(factors=8, iterations=4).fit(p["train"])
     knn = ItemKNN(neighbors=20).fit(p["train"])
-    feats = rk.CandidateFeatures(als, knn, p["train"])
+    rp = RecentPopular(days=60).fit(p["train"])
+    feats = rk.CandidateFeatures(als, knn, p["train"], recent=rp)
     users = sorted(p["valid"]["userId"].unique())[:10]
     c = feats.build(users)
+    assert (c["recent_rank"] <= rk.PER_SOURCE).any()              # recent items are in the pool
     assert list(c.columns[2:]) == rk.FEATURES
     assert c.groupby("userId").size().max() <= rk.N_CANDIDATES
     seen = p["train"].groupby("userId")["itemId"].agg(set)
@@ -63,7 +65,7 @@ def test_ranker_end_to_end(parts):
     rep = ev.run(parts, grids, n_boot=50, log=lambda *_: None,
                  ranker_grid=[{"num_leaves": 7, "min_child_samples": 5}])
     r = rep["models"]["ranker"]
-    assert 0 <= r["candidates"]["recall@100_test"] <= 1
+    assert 0 <= r["candidates"]["recall_test"] <= 1
     assert "ranker - als" in rep["paired"]
 
 
@@ -110,7 +112,8 @@ def test_ranker_plumbing_with_a_stub_lightgbm(parts, monkeypatch):
 
     fake = types.SimpleNamespace(LGBMRanker=StubRanker, early_stopping=lambda *a, **k: None)
     monkeypatch.setitem(sys.modules, "lightgbm", fake)
-    grids = {"als": (ALS, [{"factors": 8, "reg": 0.1, "alpha": 10, "iterations": 4}]),
+    grids = {"recent_popular": (RecentPopular, {"days": [60]}),
+             "als": (ALS, [{"factors": 8, "reg": 0.1, "alpha": 10, "iterations": 4}]),
              "item_knn": (ItemKNN, {"neighbors": [20], "shrink": [5]})}
     rep = ev.run(parts, grids, n_boot=50, log=lambda *_: None,
                  ranker_grid=[{"num_leaves": 7}, {"num_leaves": 15}])
@@ -119,9 +122,9 @@ def test_ranker_plumbing_with_a_stub_lightgbm(parts, monkeypatch):
     assert len(fits) == 2                                        # one fit per setting
     assert fits[0] == tg["users_A"] - tg["A_dropped_no_positive"]
     assert r["test"]["users"] == rep["models"]["als"]["test"]["users"]   # same test users as ALS
-    assert set(rep["paired"]) >= {"ranker - als", "ranker - item_knn"}
+    assert set(rep["paired"]) >= {"ranker - als", "ranker - item_knn", "ranker - recent_popular"}
     md = ev.results_markdown({"timestamp": rep, "last_out": None})
-    assert "candidate Recall@100" in md
+    assert "candidate recall" in md and "recent_popular" in md
 
 
 def test_broken_lightgbm_install_skips_ranker_and_keeps_base_results(parts, monkeypatch):

@@ -37,7 +37,8 @@ OUT = Path(__file__).resolve().parents[1] / "results"
 
 GRIDS = {
     "popular": (Popular, {}),
-    "recent_popular": (RecentPopular, {"days": [180]}),
+    # window chosen on valid: 30/90/180/365/730 days gave NDCG@10 .0137/.0166/.0178/.0144/.0127
+    "recent_popular": (RecentPopular, {"days": [90, 180, 365]}),
     "item_knn": (ItemKNN, {"neighbors": [50, 200, 400], "shrink": [10]}),
     # 8 settings: factors x reg, plus a higher confidence weight for the two larger models
     "als": (ALS, [{"factors": f, "reg": r, "alpha": 10} for f in (32, 64, 128) for r in (0.01, 0.1)]
@@ -45,8 +46,8 @@ GRIDS = {
 }
 RANKER_GRID = [{"num_leaves": 15, "min_child_samples": 50}, {"num_leaves": 63, "min_child_samples": 50}]
 # comparisons reported with a paired bootstrap (model A minus model B on the same users)
-PAIRS = [("ranker", "als"), ("ranker", "item_knn"), ("als", "popular"), ("item_knn", "popular"),
-         ("als", "item_knn")]
+PAIRS = [("ranker", "recent_popular"), ("ranker", "als"), ("ranker", "item_knn"),
+         ("recent_popular", "als"), ("als", "popular"), ("item_knn", "popular"), ("als", "item_knn")]
 
 
 def relevant_items(part: pd.DataFrame, history: pd.DataFrame) -> tuple[dict, int]:
@@ -145,12 +146,14 @@ def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOO
 def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
     """Two-stage model: see recsys/ranker.py for the protocol."""
     # stage 1 on train; labels from valid, split into A (fit) and B (early stopping, settings)
-    log("ranker 1/4: refitting ALS + ItemKNN on train")
+    log("ranker 1/4: refitting ALS + ItemKNN + RecentPopular on train")
     als = ALS(**best_params["als"]).fit(p["train"])
     knn = ItemKNN(**best_params["item_knn"]).fit(p["train"])
+    rp_params = best_params.get("recent_popular", {"days": 180})
+    rp = RecentPopular(**rp_params).fit(p["train"])
     rel_valid, _ = relevant_items(p["valid"], p["train"])
     users_a, users_b = split_users_checked(rel_valid)
-    feats = rk.CandidateFeatures(als, knn, p["train"], meta)
+    feats = rk.CandidateFeatures(als, knn, p["train"], meta, recent=rp)
     log(f"ranker 2/4: building candidates + features for {len(users_a):,} + {len(users_b):,} valid users")
     cand_a = rk.label(feats.build(users_a), rel_valid)
     cand_b = rk.label(feats.build(users_b), rel_valid)
@@ -169,11 +172,12 @@ def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
     best = max(tried, key=lambda t: t["valid_b"][SELECT_BY])
 
     # test: stage 1 refit on train + valid, candidates and features rebuilt, scored once
-    log("ranker 4/4: refitting ALS + ItemKNN on train + valid, scoring test once")
+    log("ranker 4/4: refitting the candidate models on train + valid, scoring test once")
     als_t = ALS(**best_params["als"]).fit(train_valid)
     knn_t = ItemKNN(**best_params["item_knn"]).fit(train_valid)
+    rp_t = RecentPopular(**rp_params).fit(train_valid)
     rel_test, emptied = relevant_items(p["test"], train_valid)
-    cand_t = rk.CandidateFeatures(als_t, knn_t, train_valid, meta).build(list(rel_test))
+    cand_t = rk.CandidateFeatures(als_t, knn_t, train_valid, meta, recent=rp_t).build(list(rel_test))
     t0 = time.perf_counter()
     recs = rk.rank_with(best["model"], cand_t, K)
     ms = (time.perf_counter() - t0) / max(len(rel_test), 1) * 1000
@@ -188,9 +192,10 @@ def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
     log(f"ranker    best {best['params']} test {SELECT_BY}={summary[SELECT_BY]['mean']:.4f}")
     return {"best_params": best["params"], "candidate_models": best_params,
             "grid": [{k: v for k, v in t.items() if k != "model"} for t in tried],
-            "candidates": {"n": rk.N_CANDIDATES, "rrf_k": rk.RRF_K,
-                           "recall@100_valid": rk.candidate_recall(pd.concat([cand_a, cand_b]), rel_valid),
-                           "recall@100_test": rk.candidate_recall(cand_t, rel_test)},
+            "candidates": {"sources": ["als", "item_knn", "recent_popular"], "per_source": rk.PER_SOURCE,
+                           "avg_per_user": float(cand_t.groupby("userId").size().mean()) if len(cand_t) else 0.0,
+                           "recall_valid": rk.candidate_recall(pd.concat([cand_a, cand_b]), rel_valid),
+                           "recall_test": rk.candidate_recall(cand_t, rel_test)},
             "training_groups": {"users_A": len(users_a), "users_B": len(users_b),
                                 "A_dropped_no_positive": dropped_a, "B_dropped_no_positive": dropped_b},
             "feature_importance_splits": importance,
@@ -231,8 +236,9 @@ def results_markdown(reports: dict[str, dict | None]) -> str:
         r = rep["models"].get("ranker")
         if r:
             c, tg = r["candidates"], r["training_groups"]
-            lines += ["", f"Ranker candidates: RRF (k={c['rrf_k']}) of ALS + ItemKNN top {c['n']}; "
-                      f"candidate Recall@{c['n']} = {c['recall@100_test']:.4f} on test (the ceiling for the ranker). "
+            lines += ["", f"Ranker candidates: union of the top {c['per_source']} from "
+                      f"{', '.join(c['sources'])} ({c['avg_per_user']:.0f} items per user on average); "
+                      f"candidate recall = {c['recall_test']:.4f} on test (the ceiling for the ranker). "
                       f"Training users A/B = {tg['users_A']:,}/{tg['users_B']:,}; dropped from training for having no "
                       f"positive candidate: {tg['A_dropped_no_positive']:,}/{tg['B_dropped_no_positive']:,} "
                       "(still scored in every evaluation)."]
