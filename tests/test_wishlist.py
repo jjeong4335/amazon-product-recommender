@@ -42,13 +42,15 @@ class AccountRepo(FakeRepo):
         return False
 
     def wishlist_scores(self, version, user_id, k):
-        picked, total = set(self.wl.get(user_id, [])), {}
-        for w in picked:
+        picked, total, best = set(self.wl.get(user_id, [])), {}, {}
+        for w in sorted(picked):
             for n, s in self.nbr.get(w, []):
                 if n not in picked:
                     total[n] = total.get(n, 0) + s
+                    if n not in best or s > best[n][1]:
+                        best[n] = (w, s)
         ranked = sorted(total.items(), key=lambda x: (-x[1], x[0]))[:k]
-        return [{"item_id": i, "score": s} for i, s in ranked]
+        return [{"item_id": i, "score": s, "because_id": best[i][0]} for i, s in ranked]
 
 
 class FakeTokens:
@@ -116,6 +118,9 @@ def test_recommendations_sum_neighbours_and_exclude_wishlist(svc):
     assert ids[3:] == ["hot1", "hot2"] and r["source"] == "wishlist+fallback"
     assert [x["rank"] for x in r["items"]] == [1, 2, 3, 4, 5] and r["wishlist_size"] == 2
     assert svc.wishlist_recommendations(1, 2)["source"] == "wishlist"
+    # each scored item names the saved item that contributes most; fallback items name none
+    because = {x["item_id"]: (x["because"] or {}).get("item_id") for x in r["items"]}
+    assert because == {"b": "w1", "a": "w1", "c": "w2", "hot1": None, "hot2": None}
 
 
 def test_empty_wishlist_gets_fallback(svc):

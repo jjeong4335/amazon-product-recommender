@@ -113,3 +113,7 @@ A. Playwright runs against the production build with a live API and PostgreSQL i
 **Q (applied). What would you change before real users?**
 A. Store the token in an httpOnly, SameSite cookie instead of localStorage, so an XSS bug can't read it. Add rate limiting on login. And log search queries, so real queries replace the synthetic evaluation sets.
 > 메모: 한계를 먼저 말하면 신뢰를 얻어요.
+
+**Q (applied). Why did a popularity list do so well?**
+A. Partly because of what's in the data. Amazon's Video_Games category includes hardware, and in the last 180 days of training data 83 of the 100 most reviewed products are accessories (skins, docks, controllers), with only 5 games. A recency list mostly predicts which popular accessories people review next, and that is hard to personalise. I found this when the demo's trending list was full of controllers. I split the site's trending list into games and hardware by category path. The next evaluation step would be to score games only.
+> 메모: 화면에서 이상한 점을 보고 데이터로 원인을 찾았다는 흐름이에요. 다음 단계(게임만 따로 평가)까지 말해요.

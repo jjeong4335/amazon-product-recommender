@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ItemList, Status } from "@/components/ItemList";
+import { Trending } from "@/components/Trending";
 import { api, sourceLabel, type Item, type RecList } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -52,16 +53,22 @@ export default function WishlistPage() {
                     )} />
         )}
       </section>
-      <section>
-        <h2 data-testid="recs-heading">{recs ? sourceLabel[recs.source] : "Recommendations"}</h2>
-        {recs && recs.source !== "fallback_cold_start" && (
-          <p className="muted small">
-            Games most similar to the {recs.wishlist_size} in your wishlist (item-to-item neighbours from review data).
-          </p>
-        )}
-        {recs && <ItemList items={recs.items} testId="recs" />}
-        <p className="muted small"><Link href="/">Back to search</Link></p>
-      </section>
+      {recs?.source === "fallback_cold_start" ? (
+        <Trending note="Your wishlist is empty, so these are the most reviewed products right now." />
+      ) : (
+        <section>
+          <h2 data-testid="recs-heading">{recs ? sourceLabel[recs.source] : "Recommendations"}</h2>
+          {recs && (
+            <p className="muted small">
+              {recs.wishlist_size === 1
+                ? "Picked for the game in your wishlist, from what other people who reviewed it also reviewed."
+                : `Picked for the ${recs.wishlist_size} games in your wishlist, from what other people who reviewed them also reviewed.`}
+            </p>
+          )}
+          {recs && <ItemList items={recs.items} testId="recs" />}
+          <p className="muted small"><Link href="/search">Back to search</Link></p>
+        </section>
+      )}
     </>
   );
 }

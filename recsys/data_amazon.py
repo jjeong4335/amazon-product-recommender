@@ -13,6 +13,7 @@ The data are reviews, not a full purchase history: an "interaction" means
 the user reviewed the item.
 """
 import json
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -96,6 +97,65 @@ def _as_price(x) -> float | None:
         return None
 
 
+KINDS = ("game", "console", "accessory", "other")
+
+# Titles that can only be hardware. Sellers sometimes file accessories under a "Games"
+# category (a PS5 stand under "PlayStation 2 > Games"), so the title overrides it.
+# Checked against every title in the catalogue: game titles such as "Jewel Case",
+# "Standard Edition", "Mickey Mouse", "(No Headset)" or "Mount & Blade" do not match.
+HARDWARE_TITLE = re.compile(r"""\b(
+    charg(?:er|ers|ing)\b | cooling | wall\ mount | screen\ protectors? | docks?\b | docking | thumb\ ?grips? |
+    joy-?cons? | hdmi | usb\b | cables? | adapters? | batter(?:y|ies) | power\ supply | keyboards? | (?<!mickey\ )mouse(?!\ trap) | mice |
+    (?<!no\ )headsets?(?!\ bundle) | headphones? | earbuds | (?:carrying|protective|storage|replacement|hard|travel)\ case |
+    stand\ (?:for|with) | (?:ps5|ps4|switch|xbox|controller|vertical|horizontal|base|charging|cooling)\ stand | accessor(?:y|ies) | controllers?\ (?:for|compatible) |
+    wireless\ (?:\w+\ ){0,3}controller | pro\ controller | gamepad | joystick | console\ system | handheld\ (?:\w+\ ){0,3}console |
+    cup\ holder | strap | skins?\ (?:for|sticker|decal) | decals? | silicone | memory\ card | sd\ card | microsd |
+    steering\ wheel | racing\ wheel | pedals | faceplate | shell\ replacement | repair\ kit
+)\b""", re.I | re.X)
+
+
+def item_kind(categories, title: str | None = None) -> str:
+    """game / console / accessory / other, from the category path, corrected by the title.
+    The Video_Games category also holds hardware: in the last 180 days of the
+    timestamp split, 83 of the 100 most reviewed products are accessories."""
+    path = list(categories) if isinstance(categories, (list, tuple)) else []
+    s = set(path)
+    hardware_title = bool(title and HARDWARE_TITLE.search(title))
+    if "Games" in s or "Digital Games" in s or (len(path) > 1 and "Digital Content" in path[1]):
+        return "accessory" if hardware_title else "game"
+    if "Consoles" in s:
+        return "console"
+    if "Accessories" in s or "Virtual Reality" in s:
+        return "accessory"
+    return "other"
+
+
+CURRENT_SYSTEMS = ("PlayStation 5", "PlayStation 4", "Xbox Series X & S", "Xbox One", "Nintendo Switch",
+                   "PC", "Mac", "Virtual Reality")
+
+
+def item_system(categories) -> tuple[str | None, bool]:
+    """(system, is_older) for the platform filter. Current systems are the second level of
+    the category path; older ones sit under "Legacy Systems > <family> > <system>"."""
+    path = list(categories) if isinstance(categories, (list, tuple)) else []
+    if len(path) > 1 and path[1] in CURRENT_SYSTEMS:
+        return path[1], False
+    if len(path) > 3 and path[1] == "Legacy Systems":
+        return path[3], True
+    return None, False
+
+
+def main_image(images) -> str | None:
+    """URL of the product's main image (Amazon CDN), or None."""
+    if not isinstance(images, list):
+        return None
+    for im in sorted(images, key=lambda im: im.get("variant") != "MAIN"):
+        url = im.get("large") or im.get("hi_res")
+        if isinstance(url, str) and url.startswith("https://"):
+            return url
+    return None
+
+
 def load_meta(category: str = CATEGORY, root: Path = ROOT, items: set | None = None) -> pd.DataFrame:
     """Item metadata, one row per itemId. average_rating / rating_number are deliberately
     NOT loaded: they were collected in 2023 and include reviews from the test period."""
@@ -105,8 +165,8 @@ def load_meta(category: str = CATEGORY, root: Path = ROOT, items: set | None = N
             rec = json.loads(line)
             if items is not None and rec.get("parent_asin") not in items:
                 continue
-            rows.append({k: rec.get(k) for k in META_COLS})
-    meta = pd.DataFrame(rows, columns=META_COLS).rename(columns={"parent_asin": "itemId"})
+            rows.append({**{k: rec.get(k) for k in META_COLS}, "image_url": main_image(rec.get("images"))})
+    meta = pd.DataFrame(rows, columns=META_COLS + ["image_url"]).rename(columns={"parent_asin": "itemId"})
     meta["title"] = meta["title"].map(_as_text)
     meta["description"] = meta["description"].map(_as_text)
     meta["categories"] = meta["categories"].map(lambda c: c if isinstance(c, list) else [])

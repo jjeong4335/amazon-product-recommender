@@ -1,0 +1,187 @@
+{
+  "candidates_per_user": 263,
+  "ranker_coverage_ratio": 91,
+  "data": {
+    "users": 94762,
+    "items": 25612,
+    "interactions": 814586,
+    "eval_users": 10049,
+    "cold_share": 0.5662
+  },
+  "leaderboard": [
+    {
+      "model": "ranker",
+      "name": "Two-stage LightGBM ranker",
+      "personalised": true,
+      "ndcg": 0.021,
+      "ci": [
+        0.0191,
+        0.0229
+      ],
+      "coverage": 0.0594
+    },
+    {
+      "model": "recent_popular",
+      "name": "Most reviewed, last 180 days",
+      "personalised": false,
+      "ndcg": 0.0204,
+      "ci": [
+        0.0186,
+        0.0225
+      ],
+      "coverage": 0.0007
+    },
+    {
+      "model": "als",
+      "name": "Matrix factorisation (ALS)",
+      "personalised": true,
+      "ndcg": 0.0098,
+      "ci": [
+        0.0085,
+        0.0112
+      ],
+      "coverage": 0.1357
+    },
+    {
+      "model": "item_knn",
+      "name": "Item-to-item neighbours",
+      "personalised": true,
+      "ndcg": 0.0064,
+      "ci": [
+        0.0053,
+        0.0074
+      ],
+      "coverage": 0.641
+    },
+    {
+      "model": "popular",
+      "name": "Most reviewed, all time",
+      "personalised": false,
+      "ndcg": 0.0035,
+      "ci": [
+        0.0027,
+        0.0043
+      ],
+      "coverage": 0.0008
+    }
+  ],
+  "ranker_vs_recent": {
+    "diff": 0.0006,
+    "ci": [
+      -0.0015,
+      0.0025
+    ],
+    "significant": false
+  },
+  "ranker_vs_als": {
+    "diff": 0.0112,
+    "ci": [
+      0.0093,
+      0.0133
+    ],
+    "significant": true
+  },
+  "coldstart": {
+    "1": {
+      "recent_popular": {
+        "ndcg": 0.0214,
+        "ci": [
+          0.0176,
+          0.0251
+        ]
+      },
+      "wishlist_knn": {
+        "ndcg": 0.0301,
+        "ci": [
+          0.024,
+          0.0369
+        ]
+      },
+      "users": 1062
+    },
+    "2": {
+      "recent_popular": {
+        "ndcg": 0.0236,
+        "ci": [
+          0.019,
+          0.0283
+        ]
+      },
+      "wishlist_knn": {
+        "ndcg": 0.0337,
+        "ci": [
+          0.0259,
+          0.0422
+        ]
+      },
+      "users": 890
+    },
+    "3": {
+      "recent_popular": {
+        "ndcg": 0.0205,
+        "ci": [
+          0.0164,
+          0.0254
+        ]
+      },
+      "wishlist_knn": {
+        "ndcg": 0.0424,
+        "ci": [
+          0.032,
+          0.0532
+        ]
+      },
+      "users": 773
+    }
+  },
+  "coldstart_seed3_diff": {
+    "diff": 0.022,
+    "ci": [
+      0.0113,
+      0.0332
+    ]
+  },
+  "search": {
+    "queries": 125,
+    "category": {
+      "keyword": {
+        "p10": 0.1072,
+        "ci": [
+          0.0744,
+          0.1448
+        ],
+        "no_result": 20
+      },
+      "semantic": {
+        "p10": 0.348,
+        "ci": [
+          0.2975,
+          0.3968
+        ],
+        "no_result": 0
+      },
+      "hybrid": {
+        "p10": 0.276,
+        "ci": [
+          0.2336,
+          0.32
+        ],
+        "no_result": 0
+      }
+    },
+    "semantic_vs_keyword": {
+      "diff": 0.2408,
+      "ci": [
+        0.196,
+        0.288
+      ]
+    },
+    "describe_queries": 1000,
+    "describe_keyword_no_result": 990,
+    "ann_recall": 0.992
+  },
+  "latency_ms": {
+    "p50": 2.17,
+    "p95": 2.88
+  }
+}

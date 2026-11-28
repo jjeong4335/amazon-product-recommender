@@ -107,3 +107,47 @@ def test_quality_report_flags_size_and_time_order(tmp_path, monkeypatch):
     assert rep["metadata"]["items_without_metadata"] == 2  # i3, i9
     md = dq.to_markdown(rep)
     assert "WARNING" in md and "Cold start" in md
+
+
+def test_main_image_prefers_main_variant_and_https():
+    assert da.main_image([{"variant": "PT01", "large": "https://x/a.jpg"},
+                          {"variant": "MAIN", "large": "https://x/main.jpg"}]) == "https://x/main.jpg"
+    assert da.main_image([{"variant": "MAIN", "large": None, "hi_res": "https://x/hi.jpg"}]) == "https://x/hi.jpg"
+    assert da.main_image(None) is None and da.main_image([{"large": "http://insecure"}]) is None
+
+
+@pytest.mark.parametrize("path, kind", [
+    (["Video Games", "PlayStation 4", "Games"], "game"),
+    (["Video Games", "PlayStation Digital Content", "Games"], "game"),
+    (["Video Games", "Nintendo Switch", "Consoles"], "console"),
+    (["Video Games", "PC", "Accessories", "Gaming Mice"], "accessory"),
+    (["Video Games", "PC", "Virtual Reality", "Headsets"], "accessory"),
+    (["Video Games", "Online Game Services"], "other"),
+    ([], "other"),
+    (None, "other"),
+])
+def test_item_kind(path, kind):
+    assert da.item_kind(path) == kind
+
+
+@pytest.mark.parametrize("title, kind", [
+    ("KICKDOT PS5 Stand with 3 Adjustable Cooling Fan, Dual Fast PS5 Controller Charging Station", "accessory"),
+    ("NexiGo PS5 Wall Mount Kit with Charging Station", "accessory"),
+    ("Mumba Nintendo Switch Screen Protector, Premium HD Clear Tempered Glass", "accessory"),
+    ("Stronghold Crusader (Jewel Case) - PC", "game"),
+    ("RiME - Nintendo Switch Standard Edition", "game"),
+    ("Castle of Illusion starring Mickey Mouse - Sega Genesis", "game"),
+    ("SOCOM U.S. Navy Seals (No Headset) - PlayStation 2", "game"),
+    ("Mount & Blade 2: Bannerlord - Xbox Series X", "game"),
+    ("Blacksad: Under The Skin Limited Edition (Xb1) - Xbox One", "game"),
+])
+def test_item_kind_title_overrides_a_wrong_games_category(title, kind):
+    # sellers file some accessories under "... > Games"; the title corrects that
+    assert da.item_kind(["Video Games", "Legacy Systems", "PlayStation Systems", "PlayStation 2", "Games"], title) == kind
+
+
+def test_item_system():
+    assert da.item_system(["Video Games", "Nintendo Switch", "Games"]) == ("Nintendo Switch", False)
+    assert da.item_system(["Video Games", "Legacy Systems", "Xbox Systems", "Xbox 360", "Games"]) == ("Xbox 360", True)
+    assert da.item_system(["Video Games", "Online Game Services"]) == (None, False)
+    assert da.item_system(None) == (None, False)

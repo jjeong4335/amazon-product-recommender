@@ -29,6 +29,16 @@ class FakeRepo:
     def ping(self):
         return self.db_up
 
+    def browse(self, filters, vector, k):
+        self.last_browse = (filters, vector, k)
+        return [{"item_id": "i1"}][:k]
+
+    def facets(self):
+        return {"systems": [{"system": "PC", "older": False, "n": 3}], "rated": [], "kinds": []}
+
+    def trending(self, version, kind, k):
+        return [{"rank": r, "item_id": f"{kind}{r}"} for r in range(1, 101)][:k]
+
     def item(self, item_id):
         return {"item_id": item_id, "title": f"Title {item_id}"} if item_id in ("i1", "i2") else None
 
@@ -70,6 +80,35 @@ def test_health_reports_degraded_when_db_down():
     assert Service(FakeRepo()).health()["status"] == "ok"
 
 
+def test_browse_validates_filters_and_embeds_only_with_a_query():
+    class Emb:
+        def embed(self, texts):
+            return [[0.1, 0.2] for _ in texts]
+    repo = FakeRepo()
+    svc = Service(repo, embedder=Emb())
+    r = svc.browse("", 5, system="PC", rating_min=4.0)
+    assert r["filters"] == {"system": "PC", "rating_min": 4.0} and repo.last_browse[1] is None
+    svc.browse("racing", 5)
+    assert repo.last_browse[1] == [0.1, 0.2]
+    for bad in ({"kind": "toy"}, {"year_min": 1900}, {"rating_min": 6}, {"system": "x" * 61}):
+        with pytest.raises(ValueError):
+            svc.browse("", 5, **bad)
+    with pytest.raises(NotReady):
+        Service(FakeRepo()).browse("racing", 5)                    # a query needs the embedding model
+    assert Service(FakeRepo()).browse("", 5)["items"]              # filters alone don't
+    assert svc.facets()["systems"][0]["system"] == "PC"
+    svc.browse("", 5, rated_max="Everyone 10+")
+    assert repo.last_browse[0]["rated_in"] == ["Early Childhood", "Everyone", "Everyone 10+"]
+    with pytest.raises(ValueError):
+        svc.browse("", 5, rated_max="R")
+    assert svc.browse("", 5, family="nintendo")["filters"] == {"family": "nintendo"}
+    assert svc.browse("", 5, year_min=2010, year_max=2015)["filters"] == {"year_min": 2010, "year_max": 2015}
+    with pytest.raises(ValueError):
+        svc.browse("", 5, year_min=2016, year_max=2015)
+    with pytest.raises(ValueError):
+        svc.browse("", 5, family="sega")
+
+
 def test_item_detail_and_popular():
     svc = Service(FakeRepo())
     assert svc.item("i1")["title"] == "Title i1"
@@ -77,3 +116,6 @@ def test_item_detail_and_popular():
         svc.item("nope")
     p = svc.popular(3)
     assert p["source"] == "fallback_cold_start" and [x["item_id"] for x in p["items"]] == ["hot1", "hot2", "hot3"]
+    assert [x["item_id"] for x in svc.popular(2, "game")["items"]] == ["game1", "game2"]
+    with pytest.raises(ValueError):
+        svc.popular(2, "toys")

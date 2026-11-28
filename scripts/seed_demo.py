@@ -7,6 +7,7 @@ so the neighbour lists and wishlist recommendations are meaningful.
 
     DATABASE_URL=... python scripts/seed_demo.py
 """
+import datetime as dt
 import importlib.util
 import os
 import sys
@@ -17,11 +18,13 @@ import pandas as pd
 import psycopg
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+from recsys import item_info  # noqa: E402
 GROUPS = {
     "adventure": (["Sky Ruins", "Lantern Keep", "Hollow Crown", "Ember Vale", "Tidewalker", "Moss Temple",
                    "Starfall Isle", "Iron Lagoon"], "Adventure Quest", ["Video Games", "PlayStation 5", "Games"]),
     "racing": (["Turbo Drift", "Neon Circuit", "Dust Rally", "Apex Lane", "Night Sprint", "Gravel King",
-                "Coastline GT", "Redline"], "Racing", ["Video Games", "Xbox Series X", "Games"]),
+                "Coastline GT", "Redline"], "Racing", ["Video Games", "Xbox Series X & S", "Games"]),
     "accessories": (["Mechanical Keyboard", "Wireless Gaming Mouse", "Over-Ear Headset", "Charging Dock",
                      "Racing Wheel", "Mouse Pad XL", "Arcade Stick", "USB Controller"], "",
                     ["Video Games", "PC", "Accessories", "Gaming Keyboards"]),
@@ -61,8 +64,18 @@ def main():
     df = interactions(items)
     params = {"neighbors": 20, "shrink": 2}
     t_items, recs, nb, fb = ex.build_tables(df, items, "item_knn", params, k=20)
+    trending = ex.build_trending(df, t_items.set_index("item_id")["kind"])
+    details = [{"item_id": r.itemId, "description": f"{r.title} is an invented product in the demo catalogue.",
+                "features": ["Demo data for tests"], "release_date": dt.date(2022, 1 + n % 12, 1),
+                "date_source": "release", "rated": "Everyone" if r.group != "accessories" else None,
+                "publisher": "Demo Studio", "manufacturer": "Demo Hardware" if r.group == "accessories" else None,
+                "rating": round(3.6 + (n % 14) / 10, 1), "rating_count": 40 + 37 * n}
+               for n, r in enumerate(items.itertuples(index=False))]
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        v = ex.load(conn, t_items, recs, nb, fb, "item_knn", params, {}, None)
+        v = ex.load(conn, t_items, recs, nb, fb, "item_knn", params, {}, None, trending)
+        with conn.cursor() as cur:
+            ex.load_item_info(cur, details, item_info.review_stats(df))
+        conn.commit()
     print(f"seeded {v}: {len(t_items)} items, {df['userId'].nunique()} users, {len(nb)} neighbours")
 
 

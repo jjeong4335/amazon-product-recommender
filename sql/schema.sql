@@ -22,8 +22,20 @@ CREATE TABLE IF NOT EXISTS items (
     main_category  TEXT,
     platform       TEXT,                           -- second-level category, e.g. "PlayStation 4"
     price          NUMERIC(10, 2),
+    image_url      TEXT,                           -- main product image on Amazon's CDN
+    kind           TEXT,                           -- game, console, accessory, other (recsys.data_amazon.item_kind)
+    rating         REAL,                           -- Amazon star rating, 2023 snapshot: display only, never a model feature
+    rating_count   INTEGER,
+    system         TEXT,                           -- platform filter, e.g. "Nintendo Switch", "Xbox 360"
+    system_older   BOOLEAN NOT NULL DEFAULT FALSE,
     search         TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', coalesce(title, ''))) STORED
 );
+ALTER TABLE items ADD COLUMN IF NOT EXISTS image_url TEXT;   -- databases created before the column existed
+ALTER TABLE items ADD COLUMN IF NOT EXISTS kind TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS rating REAL;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS rating_count INTEGER;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS system TEXT;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS system_older BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (search);
 
 CREATE TABLE IF NOT EXISTS recommendations (
@@ -75,3 +87,34 @@ CREATE TABLE IF NOT EXISTS item_embeddings (
 );
 -- approximate nearest neighbours on cosine distance
 CREATE INDEX IF NOT EXISTS item_embeddings_hnsw ON item_embeddings USING hnsw (embedding vector_cosine_ops);
+
+-- what the site shows as "trending", per product group (game / hardware). The same recency
+-- popularity as the fallback list, filtered by kind; the fallback list itself (evaluated) is unchanged.
+CREATE TABLE IF NOT EXISTS trending (
+    model_version  TEXT NOT NULL REFERENCES model_versions (version) ON DELETE CASCADE,
+    kind           TEXT NOT NULL,                   -- game | hardware (console + accessory)
+    rank           SMALLINT NOT NULL CHECK (rank >= 1),
+    item_id        TEXT NOT NULL REFERENCES items (item_id),
+    PRIMARY KEY (model_version, kind, rank)
+);
+
+-- product page: metadata details and review statistics of the served data (scripts/update_items.py)
+CREATE TABLE IF NOT EXISTS item_details (
+    item_id       TEXT PRIMARY KEY REFERENCES items (item_id),
+    description   TEXT,
+    features      JSONB NOT NULL DEFAULT '[]',
+    release_date  DATE,
+    date_source   TEXT,                             -- release | first_available (first listed on Amazon)
+    rated         TEXT,                             -- ESRB, e.g. Teen
+    publisher     TEXT,
+    manufacturer  TEXT
+);
+CREATE TABLE IF NOT EXISTS item_stats (
+    item_id       TEXT PRIMARY KEY REFERENCES items (item_id),
+    reviews       INTEGER NOT NULL,
+    mean_rating   REAL,
+    first_review  DATE,
+    last_review   DATE,
+    recent_reviews INTEGER NOT NULL DEFAULT 0       -- reviews in the last 180 days of the data (browse order)
+);
+ALTER TABLE item_stats ADD COLUMN IF NOT EXISTS recent_reviews INTEGER NOT NULL DEFAULT 0;

@@ -13,6 +13,10 @@ from serving.auth import DUMMY_HASH, Unauthorized, hash_password, verify_passwor
 MAX_K = 100
 MAX_WISHLIST = 200
 SEARCH_MODES = ("keyword", "semantic", "hybrid")
+TRENDING_KINDS = ("game", "hardware")
+BROWSE_KINDS = ("game", "console", "accessory")
+FAMILIES = ("playstation", "xbox", "nintendo", "pc", "etc")
+AGE_RATINGS = ("Early Childhood", "Everyone", "Everyone 10+", "Teen", "Mature", "Adults Only")   # ESRB, youngest first
 HYBRID_DEPTH, RRF_K = 50, 60
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -21,11 +25,14 @@ class Repository(Protocol):
     def active_version(self) -> str | None: ...
     def recommendations(self, version: str, user_id: str, k: int) -> list[dict]: ...
     def fallback(self, version: str, k: int) -> list[dict]: ...
+    def trending(self, version: str, kind: str, k: int) -> list[dict]: ...
     def neighbors(self, version: str, item_id: str, k: int) -> list[dict] | None: ...
     def search(self, query: str, k: int, any_term: bool = False) -> list[dict]: ...
     def semantic_search(self, vector: list[float], k: int) -> list[dict]: ...
     def ping(self) -> bool: ...
     def item(self, item_id: str) -> dict | None: ...
+    def browse(self, filters: dict, vector: list[float] | None, k: int) -> list[dict]: ...
+    def facets(self) -> dict: ...
     # accounts and wishlists
     def create_user(self, email: str, password_hash: str) -> int | None: ...   # None if the email is taken
     def user_by_email(self, email: str) -> dict | None: ...
@@ -98,17 +105,62 @@ class Service:
             items, source = self.repo.fallback(v, k), "fallback_cold_start"
         return {"user_id": user_id, "model_version": v, "source": source, "items": items}
 
+    def browse(self, q: str = "", k: int = 24, system: str | None = None, kind: str | None = None,
+               rated: str | None = None, year_min: int | None = None, rating_min: float | None = None,
+               rated_max: str | None = None, family: str | None = None, year_max: int | None = None) -> dict:
+        """Search by meaning within filters, or, with no query, the most reviewed products
+        that match them. Filters: platform (system), product kind, ESRB rating, released in or
+        after a year, minimum Amazon star rating."""
+        k = check_k(k)
+        q = (q or "").strip()
+        if len(q) > 200:
+            raise ValueError("q is too long (max 200 characters)")
+        if kind is not None and kind not in BROWSE_KINDS:
+            raise ValueError(f"kind must be one of {', '.join(BROWSE_KINDS)}")
+        if year_min is not None and not 1970 <= year_min <= 2030:
+            raise ValueError("year_min must be between 1970 and 2030")
+        if rating_min is not None and not 1 <= rating_min <= 5:
+            raise ValueError("rating_min must be between 1 and 5")
+        for name, v in (("system", system), ("rated", rated)):
+            if v is not None and len(v) > 60:
+                raise ValueError(f"{name} is too long")
+        if year_max is not None and not 1970 <= year_max <= 2030:
+            raise ValueError("year_max must be between 1970 and 2030")
+        if year_min is not None and year_max is not None and year_min > year_max:
+            raise ValueError("year_min must not be after year_max")
+        if family is not None and family not in FAMILIES:
+            raise ValueError(f"family must be one of {', '.join(FAMILIES)}")
+        if rated_max is not None and rated_max not in AGE_RATINGS:
+            raise ValueError(f"rated_max must be one of {', '.join(AGE_RATINGS)}")
+        rated_in = list(AGE_RATINGS[:AGE_RATINGS.index(rated_max) + 1]) if rated_max else None
+        filters = {"system": system, "family": family, "kind": kind, "rated": rated, "rated_in": rated_in,
+                   "year_min": year_min, "year_max": year_max, "rating_min": rating_min}
+        vector = None
+        if q:
+            if self.embedder is None:
+                raise NotReady("semantic search is not configured")
+            vector = self.embedder.embed([q])[0]
+        return {"query": q, "filters": {f: v for f, v in filters.items() if v is not None},
+                "items": self.repo.browse(filters, vector, k)}
+
+    def facets(self) -> dict:
+        return self.repo.facets()
+
     def item(self, item_id: str) -> dict:
         row = self.repo.item(item_id)
         if row is None:
             raise NotFound(f"unknown item {item_id}")
         return row
 
-    def popular(self, k: int = 10) -> dict:
-        """The cold-start list on its own (most reviewed recently), for visitors who are not signed in."""
+    def popular(self, k: int = 10, kind: str | None = None) -> dict:
+        """Most reviewed recently, for visitors who are not signed in. kind=None is the cold-start
+        list as evaluated (every product); "game" / "hardware" is the same ranking within one group."""
         k = check_k(k)
+        if kind not in (None, *TRENDING_KINDS):
+            raise ValueError(f"kind must be one of {', '.join(TRENDING_KINDS)}")
         v = self._version()
-        return {"model_version": v, "source": "fallback_cold_start", "items": self.repo.fallback(v, k)}
+        items = self.repo.fallback(v, k) if kind is None else self.repo.trending(v, kind, k)
+        return {"model_version": v, "source": "fallback_cold_start", "kind": kind, "items": items}
 
     def similar(self, item_id: str, k: int = 10) -> dict:
         k = check_k(k)
@@ -195,15 +247,19 @@ class Service:
         An empty wishlist gets the fallback list alone."""
         k = check_k(k)
         v = self._version()
-        picked = {x["item_id"] for x in self.repo.wishlist(user_id)}
-        items = self.repo.wishlist_scores(v, user_id, k) if picked else []
+        saved = {x["item_id"]: x for x in self.repo.wishlist(user_id)}
+        picked = set(saved)
+        items = []
+        for x in (self.repo.wishlist_scores(v, user_id, k) if picked else []):
+            b = x.pop("because_id", None)
+            items.append({**x, "because": {"item_id": b, "title": saved.get(b, {}).get("title")} if b else None})
         n_scored = len(items)
         seen = picked | {x["item_id"] for x in items}
         for x in self.repo.fallback(v, k + len(seen)):
             if len(items) >= k:
                 break
             if x["item_id"] not in seen:
-                items.append({**x, "score": None})
+                items.append({**x, "score": None, "because": None})
                 seen.add(x["item_id"])
         items = [{**x, "rank": r} for r, x in enumerate(items, 1)]
         source = ("fallback_cold_start" if n_scored == 0 else

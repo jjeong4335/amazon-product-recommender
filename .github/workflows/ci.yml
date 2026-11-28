@@ -1,5 +1,13 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    paths-ignore: ["**.md", "results/**.png", "deploy/README.md"]   # docs-only changes skip CI
+  pull_request:
+    paths-ignore: ["**.md", "results/**.png", "deploy/README.md"]
+# a newer push to the same branch cancels the run still in progress
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   lint:
     runs-on: ubuntu-latest
