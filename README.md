@@ -42,13 +42,14 @@ Paired on the same 10,049 users: ranker − ALS = +0.0112 NDCG@10 [+0.0093, +0.0
 
 | model | NDCG@10 | Recall@10 |
 |---|---|---|
-| recent_popular | 0.0015 [0.0013, 0.0017] | 0.0036 |
+| recent_popular (90 days, chosen on valid) | 0.0073 [0.0068, 0.0078] | 0.0118 |
 | popular | 0.0127 [0.0122, 0.0133] | 0.0249 |
 | item_knn | 0.0409 [0.0399, 0.0419] | 0.0727 |
 | als | 0.0423 [0.0412, 0.0433] | 0.0772 |
-| **ranker (first version)** | **0.0499 [0.0487, 0.0509]** | **0.0897** |
+| ranker, first version | 0.0499 [0.0487, 0.0509] | 0.0897 |
+| **ranker, current** | **0.0502 [0.0490, 0.0513]** | **0.0899** |
 
-Paired on the same 94,693 users, the ranker beat ALS by +0.0075 NDCG@10 [+0.0068, +0.0082].
+Paired on the same 94,693 users, the current ranker beats ALS by +0.0078 NDCG@10 [+0.0072, +0.0085]. Here the candidate redesign changed little (0.0499 → 0.0502): recency carries almost no signal on this split, so the old candidates were already close to the best available.
 
 The two splits disagree: `last_out` lets training see other users' future reviews, so collaborative models score about 4× higher and recency looks useless; `timestamp` is closer to what a live system faces.
 
