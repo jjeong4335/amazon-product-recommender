@@ -144,3 +144,22 @@ def test_broken_lightgbm_install_skips_ranker_and_keeps_base_results(parts, monk
     rep = ev.run(parts, grids, n_boot=20, log=lambda *_: None, checkpoint=lambda r: saved.append(set(r["models"])))
     assert rep["ranker_skipped"].startswith("lightgbm could not load")
     assert saved == [{"als", "item_knn"}]          # checkpoint written before the ranker was tried
+
+
+def test_vectorised_build_matches_reference(parts):
+    import numpy as np
+    p = da.drop_cold(parts)
+    als = ALS(factors=8, iterations=3).fit(p["train"])
+    knn = ItemKNN(neighbors=20).fit(p["train"])
+    f = rk.CandidateFeatures(als, knn, p["train"], recent=RecentPopular(days=60).fit(p["train"]))
+    users = sorted(p["valid"]["userId"].unique())
+    a, b = f.build(users, batch=5), f.build_reference(users)
+    assert (a[["userId", "itemId"]].values == b[["userId", "itemId"]].values).all()
+    for c in rk.FEATURES:
+        assert np.allclose(a[c].astype(float), b[c].astype(float), rtol=1e-5, atol=1e-6, equal_nan=True), c
+
+
+def test_ranker_user_cap_is_deterministic_and_bounded():
+    users = [f"u{i}" for i in range(50)]
+    assert ev.cap_users(users, 10) == ev.cap_users(users, 10) and len(ev.cap_users(users, 10)) == 10
+    assert ev.cap_users(users, 100) == users

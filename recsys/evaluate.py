@@ -153,6 +153,10 @@ def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
     rp = RecentPopular(**rp_params).fit(p["train"])
     rel_valid, _ = relevant_items(p["valid"], p["train"])
     users_a, users_b = split_users_checked(rel_valid)
+    # cap the ranker's training/selection users (a random subset, seed fixed): last_out has
+    # 94,600 valid users and ~263 candidates each; 20,000 per half is plenty to fit LightGBM.
+    # Test is never capped: every test user is scored.
+    users_a, users_b = cap_users(users_a), cap_users(users_b)
     feats = rk.CandidateFeatures(als, knn, p["train"], meta, recent=rp)
     log(f"ranker 2/4: building candidates + features for {len(users_a):,} + {len(users_b):,} valid users")
     cand_a = rk.label(feats.build(users_a), rel_valid)
@@ -197,9 +201,21 @@ def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
                            "recall_valid": rk.candidate_recall(pd.concat([cand_a, cand_b]), rel_valid),
                            "recall_test": rk.candidate_recall(cand_t, rel_test)},
             "training_groups": {"users_A": len(users_a), "users_B": len(users_b),
+                                "cap_per_half": MAX_RANKER_USERS,
                                 "A_dropped_no_positive": dropped_a, "B_dropped_no_positive": dropped_b},
             "feature_importance_splits": importance,
             "test": summary}, pu
+
+
+MAX_RANKER_USERS = 20_000
+
+
+def cap_users(users: list, n: int | None = None) -> list:
+    n = MAX_RANKER_USERS if n is None else n
+    if len(users) <= n:
+        return users
+    rng = np.random.default_rng(SEED)
+    return sorted(rng.choice(np.array(users, dtype=object), size=n, replace=False).tolist())
 
 
 def split_users_checked(rel_valid: dict) -> tuple[list, list]:
