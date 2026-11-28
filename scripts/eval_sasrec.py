@@ -15,8 +15,17 @@ setting results/eval_<split>.json chose. Only SASRec's settings are searched. Th
 """
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
+
+# macOS: PyTorch and LightGBM each ship an OpenMP runtime; loading torch first and then
+# training LightGBM segfaults. Load LightGBM's first and allow the duplicate runtime.
+os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
+try:
+    import lightgbm  # noqa: F401,E402
+except (ImportError, OSError):
+    pass
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))

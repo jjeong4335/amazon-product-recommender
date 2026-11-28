@@ -102,7 +102,7 @@ class SASRec(Recommender):
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
-                total += float(loss) * len(idx)
+                total += loss.item() * len(idx)
                 count += len(idx)
             score = self._monitor(m_seen, m_target, dev) if len(m_rows) else 0.0
             self.history.append({"epoch": epoch, "loss": round(total / max(count, 1), 5), "monitor_ndcg@10": round(score, 5)})
