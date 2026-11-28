@@ -103,11 +103,11 @@ A. Exactness. I measured it against an exact sequential scan on the same query v
 ## 5. Web app
 
 **Q (applied). Walk me through the frontend.**
-A. Next.js 16 with TypeScript. The pages are search (three modes), product detail with similar items, sign in, and the wishlist with its recommendations. The browser calls only the web app, which proxies `/api/*` to FastAPI, so there's no CORS and the API isn't publicly addressed. The API types are mirrored in one small client module, and a 401 signs the user out.
+A. Next.js 16 with TypeScript. The pages are a landing page with the measured results, search by meaning with a filter panel (platform family, type, age rating, release years, star rating), product pages with listing details and similar items, sign in, and the wishlist with recommendations that name the saved game they come from. The browser calls only the web app, which proxies `/api/*` to FastAPI, so there's no CORS and the API isn't publicly addressed. The API types are mirrored in one small client module, and a 401 signs the user out.
 > 메모: 화면은 얇게, 규칙은 API에 둬요. 프록시로 CORS를 없앤 이유를 말해요.
 
 **Q (validation). How do you test it?**
-A. Playwright runs against the production build with a live API and PostgreSQL in CI, seeded with a small invented catalogue. One test checks that "fast cars" returns nothing with keyword search but racing games with semantic search, then opens a product page. Another signs up a new user, saves an adventure game, and checks that the wishlist recommendations are adventure games. It also checks that signed-out users are redirected and that a wrong password shows an error.
+A. Playwright runs against the production build with a live API and PostgreSQL in CI, seeded with a small invented catalogue. One test checks that "fast cars" finds racing games by meaning even though no title contains those words, that a platform filter narrows the same query, and that filters work without a query. Others check trending games versus hardware and the product page details. Another signs up a new user, saves an adventure game, and checks that the wishlist recommendations are adventure games. It also checks that signed-out users are redirected and that a wrong password shows an error.
 > 메모: "가짜가 아닌 실제 스택"과 "데이터로 결과를 검사한다"는 점을 강조해요.
 
 **Q (applied). What would you change before real users?**
