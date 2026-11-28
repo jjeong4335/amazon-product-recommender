@@ -58,7 +58,7 @@ export default function WishlistPage() {
       ) : (
         <section>
           <h2 data-testid="recs-heading">{recs ? sourceLabel[recs.source] : "Recommendations"}</h2>
-          {recs && recs.source !== "fallback_cold_start" && (
+          {recs && (
             <p className="muted small">
               Games most similar to the {recs.wishlist_size} in your wishlist (item-to-item neighbours from review data).
             </p>
