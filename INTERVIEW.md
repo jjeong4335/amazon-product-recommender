@@ -117,3 +117,17 @@ A. Store the token in an httpOnly, SameSite cookie instead of localStorage, so a
 **Q (applied). Why did a popularity list do so well?**
 A. Partly because of what's in the data. Amazon's Video_Games category includes hardware, and in the last 180 days of training data 83 of the 100 most reviewed products are accessories (skins, docks, controllers), with only 5 games. A recency list mostly predicts which popular accessories people review next, and that is hard to personalise. I found this when the demo's trending list was full of controllers. I split the site's trending list into games and hardware by category path. The next evaluation step would be to score games only.
 > 메모: 화면에서 이상한 점을 보고 데이터로 원인을 찾았다는 흐름이에요. 다음 단계(게임만 따로 평가)까지 말해요.
+
+## 6. Deep learning: SASRec
+
+**Q (applied). Did a deep model beat the baseline?**
+A. Not on its own. I added SASRec, a causal transformer over each user's review sequence, in PyTorch, inside the same evaluation. It beat ALS by +0.0033 [+0.0014, +0.0051] and ItemKNN, so sequence order does carry signal. But it lost to the 180-day popularity list by -0.0074 [-0.0093, -0.0055]. Recent reviews here are mostly accessories, and "what's popular now" is hard to beat. As a fourth candidate source for the LightGBM ranker it raised candidate recall from 17.1% to 19.4%, but the final NDCG gain was +0.0004 [-0.0013, +0.0019], not significant.
+> 메모: "딥러닝이 이겼다"가 아니라 "어디서 도움이 되고 어디서 안 되는지 측정했다"가 이야기의 핵심이에요.
+
+**Q (validation). How did you avoid leaking into SASRec's early stopping?**
+A. Valid and test are never looked at during training. Before training I hold out the last item of up to 2,000 users inside train, and after each epoch I check NDCG@10 on predicting those items, keeping the best epoch. Settings (dim 64 vs 128) are still chosen on valid, and test is scored once.
+> 메모: 조기 종료도 데이터 누수가 생길 수 있는 지점이라는 걸 아는 게 포인트예요.
+
+**Q (validation). Your ranker number changed between runs. Why?**
+A. The 3-source ranker scored 0.0210 in one run and 0.0223 in another, with different OpenMP builds. LightGBM's multi-threaded training isn't bit-for-bit reproducible. That variation is as large as the gap between ranker variants, so I only draw conclusions from paired comparisons inside one run, on the same users.
+> 메모: 숫자가 바뀐 걸 숨기지 않고 설명하는 게 신뢰를 줘요.

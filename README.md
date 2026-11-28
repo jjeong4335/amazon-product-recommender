@@ -71,6 +71,22 @@ The ranker now uses the union (about 260 items per user) plus recency features (
 
 ALS is implemented in numpy (exact alternating ridge solves) so every step can be explained. The first loss computation built the dense users × items matrix: a theoretical 19.4 GB at this size (94,762 × 25,612 × 8 bytes; estimated, never allocated). The loss is now computed from factor Gram matrices plus observed cells only. Peak memory measured on synthetic data of the same size: **0.88 GB** ([`results/bench_als.json`](results/bench_als.json)). Settings and the overfitting check: [`results/als_tuning_timestamp.png`](results/als_tuning_timestamp.png). A batched solve was tried and dropped because it was slower than the per-row loop on the real data (see DECISIONS.md).
 
+## Deep sequential model: SASRec (PyTorch)
+
+Does a transformer over each user's review sequence beat the recency list? `recsys/models/sasrec.py` is SASRec (Kang & McAuley 2018): causal self-attention over the last 50 items, trained to score the next item above a sampled negative. Early stopping uses items held out inside train, so valid and test are untouched. It is evaluated in the same protocol (settings on valid, test once, paired bootstrap), and also added to the ranker as a fourth candidate source (`ranker_seq`). `scripts/eval_sasrec.py` → [`results/sasrec.md`](results/sasrec.md). The other models reuse their earlier best settings.
+
+| model (timestamp split, one run) | NDCG@10 | coverage |
+|---|---|---|
+| ranker_seq (ALS + ItemKNN + recency + SASRec candidates) | 0.0227 [0.0207, 0.0247] | 6.78% |
+| ranker (ALS + ItemKNN + recency candidates) | 0.0223 [0.0205, 0.0244] | 6.06% |
+| recent_popular | 0.0204 [0.0186, 0.0225] | 0.07% |
+| SASRec, dim 128 | 0.0131 [0.0114, 0.0146] | 8.52% |
+| ALS | 0.0098 [0.0085, 0.0112] | 13.57% |
+
+- **SASRec alone:** it beats ALS (+0.0033 [+0.0014, +0.0051]) and ItemKNN (+0.0067 [+0.0050, +0.0083]), but **loses to the recency list** (-0.0074 [-0.0093, -0.0055]). Sequence order adds something over plain collaborative filtering, but not enough to beat "what's popular right now", which matters more in this data (most recent reviews are of accessories).
+- **As a candidate source:** it raises candidate recall on test from 17.1% to 19.4%, and the ranker uses its score (49 splits). But the final accuracy gain is **not significant**: ranker_seq − ranker = +0.0004 [-0.0013, +0.0019].
+- **Run-to-run variation:** the 3-source ranker scored 0.0223 here and 0.0210 in the main run above. LightGBM's multi-threaded training is not bit-for-bit reproducible across environments (this run used a different OpenMP build). That variation is the size of the differences between rankers, so conclusions come from paired comparisons within one run. In this run both rankers beat the recency list (ranker +0.0019 [+0.0001, +0.0037], ranker_seq +0.0023 [+0.0003, +0.0041]); in the main run the difference was not significant.
+
 ## Serving
 
 ```bash
