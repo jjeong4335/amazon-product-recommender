@@ -82,7 +82,7 @@ python scripts/latency.py --requests 1000                      # p50 / p95 -> re
 - Recommendations are precomputed offline; a request is one primary-key lookup (`model_version, user_id, rank`).
 - Unknown users get the RecentPopular list, labelled `"source": "fallback_cold_start"`.
 - Every response carries `model_version`. A new version is loaded and switched to active in one transaction, so readers never see a half-loaded model.
-- `/search` is PostgreSQL full-text search on titles (GIN index).
+- `/search` has three modes: `keyword` (PostgreSQL full-text search on titles, GIN index), `semantic` (title embeddings in pgvector, HNSW index) and `hybrid` (reciprocal rank fusion of both). See the next section.
 - CI runs the API and a schema → load → query test against a real PostgreSQL 16 service.
 - Latency (`results/latency.json`): over 1,000 requests to `/recommend` after 50 warm-up requests, 10% of them unknown users, one at a time against the local docker compose stack on an 8-core / 8.6 GB laptop: **p50 2.17 ms, p95 2.88 ms, p99 3.54 ms**. This includes HTTP, FastAPI and one PostgreSQL lookup, not network distance.
 - Loaded version v1 (recent_popular): 1,895,240 precomputed recommendations, 512,230 item neighbours, 25,612 items.
@@ -114,6 +114,7 @@ python -m pytest -q                                          # CI also runs Ligh
 - Reviews ≠ purchases: an interaction means the user reviewed the item.
 - Cold start: on the time split most test rows involve a new user or item; they are excluded from the CF evaluation and served the recency fallback.
 - Popularity bias: RecentPopular's top 10 covers 0.07% of the catalogue.
+- Search queries are built from the metadata, not taken from real users' search logs. Category labels are noisy (an item can fit a sibling category), so precision@10 understates all methods equally.
 - Item metadata is a 2023 snapshot; titles and categories are assumed not to change over time.
 
 ## Data

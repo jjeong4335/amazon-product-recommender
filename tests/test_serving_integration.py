@@ -26,7 +26,7 @@ def _export_module():
 def loaded_db(synthetic):
     ex = _export_module()
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        conn.execute("DROP TABLE IF EXISTS wishlist, users, fallback, item_neighbors, recommendations, items, model_versions CASCADE")
+        conn.execute("DROP TABLE IF EXISTS item_embeddings, wishlist, users, fallback, item_neighbors, recommendations, items, model_versions CASCADE")
         conn.commit()
         items, recs, nb, fb = ex.build_tables(synthetic, None, "item_knn", {"neighbors": 20, "shrink": 5}, k=10)
         items["title"] = ["Zelda Breath " + i if n % 2 else "Mario Kart " + i for n, i in enumerate(items["item_id"])]
@@ -84,3 +84,37 @@ def test_wishlist_against_postgres(loaded_db):
     assert got[:len(expected)] == expected
     svc.remove_from_wishlist(uid, picked[0])
     assert [x["item_id"] for x in svc.wishlist(uid)["items"]] == [picked[1]]
+
+
+def test_semantic_search_against_pgvector(loaded_db):
+    """Vectors in pgvector: cosine order, exact == HNSW on a small table, hybrid fuses both."""
+    import numpy as np
+
+    from serving.embedding import DIM, to_pgvector
+    from serving.repository import PostgresRepository
+    from serving.service import Service
+
+    repo = PostgresRepository(os.environ["DATABASE_URL"])
+    ids = [r["item_id"] for r in repo._all("SELECT item_id FROM items ORDER BY item_id LIMIT 50", ())]
+    rng = np.random.default_rng(0)
+    vecs = rng.normal(size=(len(ids), DIM))
+    vecs /= np.linalg.norm(vecs, axis=1, keepdims=True)
+    with repo.pool.connection() as conn:
+        conn.execute("DELETE FROM item_embeddings")
+        for i, v in zip(ids, vecs):
+            conn.execute("INSERT INTO item_embeddings VALUES (%s, 'test', %s::vector)", (i, to_pgvector(v)))
+    q = vecs[3] + 0.01 * rng.normal(size=DIM)
+    expected = [ids[j] for j in np.argsort(-(vecs @ q))[:5]]
+    assert [x["item_id"] for x in repo.semantic_search(q, 5, exact=True)] == expected
+    assert [x["item_id"] for x in repo.semantic_search(q, 5)] == expected
+    assert repo.has_embeddings()
+
+    class Fixed:
+        def embed(self, texts):
+            return [q for _ in texts]
+
+    svc = Service(repo, embedder=Fixed())
+    assert svc.search("anything", 5, "semantic")["items"][0]["item_id"] == ids[3]
+    assert svc.search("zelda", 5, "hybrid")["items"]
+    # any_term: a word that matches nothing does not empty the result
+    assert repo.search("zelda qqqqq", 5, any_term=True) and not repo.search("zelda qqqqq", 5)

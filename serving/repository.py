@@ -44,12 +44,32 @@ class PostgresRepository:
                WHERE n.model_version = %s AND n.item_id = %s AND n.rank <= %s
                ORDER BY n.rank""", (version, item_id, k))
 
-    def search(self, query, k):
-        # full-text search on titles (GIN index); ranked by ts_rank
+    def search(self, query, k, any_term=False):
+        # full-text search on titles (GIN index); ranked by ts_rank.
+        # default: every word must match (websearch syntax); any_term: at least one word
+        # matches, which is what hybrid search uses so long queries still return results
+        q = ("replace(plainto_tsquery('english', %s)::text, '&', '|')::tsquery" if any_term
+             else "websearch_to_tsquery('english', %s)")
         return self._all(
-            """SELECT item_id, title, platform, ts_rank(search, q) AS score
-               FROM items, websearch_to_tsquery('english', %s) q
-               WHERE search @@ q ORDER BY score DESC, item_id LIMIT %s""", (query, k))
+            f"""SELECT item_id, title, platform, ts_rank(search, t.q) AS score
+                FROM items, (SELECT {q} AS q) t
+                WHERE search @@ t.q ORDER BY score DESC, item_id LIMIT %s""", (query, k))
+
+    def semantic_search(self, vector, k, exact=False):
+        # cosine distance on pgvector; HNSW index unless exact (sequential scan, for measuring ANN recall)
+        from serving.embedding import to_pgvector
+        with self.pool.connection() as conn, conn.transaction():
+            conn.execute("SET LOCAL hnsw.ef_search = 100")
+            if exact:
+                conn.execute("SET LOCAL enable_indexscan = off")
+            return conn.execute(
+                """SELECT e.item_id, i.title, i.platform, 1 - (e.embedding <=> %s::vector) AS score
+                   FROM item_embeddings e JOIN items i USING (item_id)
+                   ORDER BY e.embedding <=> %s::vector LIMIT %s""",
+                (to_pgvector(vector), to_pgvector(vector), k)).fetchall()
+
+    def has_embeddings(self):
+        return bool(self._all("SELECT 1 FROM item_embeddings LIMIT 1", ()))
 
     def _write(self, sql: str, params: tuple):
         with self.pool.connection() as conn:          # commits on exit

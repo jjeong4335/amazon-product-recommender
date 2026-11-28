@@ -1,0 +1,177 @@
+{
+  "model": "BAAI/bge-small-en-v1.5",
+  "indexed_text": "item title only (both indexes)",
+  "k": 10,
+  "seed": 0,
+  "items_indexed": 25611,
+  "results": {
+    "describe": {
+      "queries": 1000,
+      "keyword": {
+        "mean": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "no_result": 990,
+        "ms_p50": 0.28916650001065136,
+        "hit@10": 0.0,
+        "hit@10_ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "keyword_any": {
+        "mean": 0.0003333333333333333,
+        "ci95": [
+          0.0,
+          0.001
+        ],
+        "no_result": 0,
+        "ms_p50": 8.162271499998042,
+        "hit@10": 0.001,
+        "hit@10_ci95": [
+          0.0,
+          0.003
+        ]
+      },
+      "semantic": {
+        "mean": 0.010107936507936507,
+        "ci95": [
+          0.0055947619047619045,
+          0.015220188492063488
+        ],
+        "no_result": 0,
+        "ms_p50": 13.106604500023877,
+        "hit@10": 0.027,
+        "hit@10_ci95": [
+          0.017,
+          0.038
+        ]
+      },
+      "hybrid": {
+        "mean": 0.003986904761904762,
+        "ci95": [
+          0.001862896825396825,
+          0.006538095238095238
+        ],
+        "no_result": 0,
+        "ms_p50": 30.55914600003007,
+        "hit@10": 0.017,
+        "hit@10_ci95": [
+          0.009975000000000001,
+          0.025
+        ]
+      },
+      "paired": {
+        "semantic - keyword": {
+          "mean_diff": 0.010107936507936507,
+          "ci95": [
+            0.0055947619047619045,
+            0.015220188492063488
+          ],
+          "significant": true
+        },
+        "semantic - keyword_any": {
+          "mean_diff": 0.009774603174603175,
+          "ci95": [
+            0.0053469246031746034,
+            0.014940327380952379
+          ],
+          "significant": true
+        },
+        "hybrid - semantic": {
+          "mean_diff": -0.006121031746031746,
+          "ci95": [
+            -0.010708859126984127,
+            -0.0025020734126984146
+          ],
+          "significant": true
+        }
+      },
+      "ann_recall@10": 0.9506
+    },
+    "category": {
+      "queries": 125,
+      "keyword": {
+        "mean": 0.1072,
+        "ci95": [
+          0.0744,
+          0.1448
+        ],
+        "no_result": 20,
+        "ms_p50": 0.5568330000187416
+      },
+      "keyword_any": {
+        "mean": 0.1456,
+        "ci95": [
+          0.11278,
+          0.18563999999999997
+        ],
+        "no_result": 0,
+        "ms_p50": 21.418000000039683
+      },
+      "semantic": {
+        "mean": 0.348,
+        "ci95": [
+          0.29753999999999997,
+          0.3968200000000001
+        ],
+        "no_result": 0,
+        "ms_p50": 14.095165999947312
+      },
+      "hybrid": {
+        "mean": 0.276,
+        "ci95": [
+          0.23360000000000003,
+          0.31999999999999995
+        ],
+        "no_result": 0,
+        "ms_p50": 40.77354200001082
+      },
+      "paired": {
+        "semantic - keyword": {
+          "mean_diff": 0.24080000000000001,
+          "ci95": [
+            0.19600000000000004,
+            0.288
+          ],
+          "significant": true
+        },
+        "semantic - keyword_any": {
+          "mean_diff": 0.2024,
+          "ci95": [
+            0.1536,
+            0.25120000000000003
+          ],
+          "significant": true
+        },
+        "hybrid - semantic": {
+          "mean_diff": -0.072,
+          "ci95": [
+            -0.10482,
+            -0.04156000000000003
+          ],
+          "significant": true
+        }
+      },
+      "ann_recall@10": 0.992
+    }
+  },
+  "examples": {
+    "describe": [
+      "for players who already own adventure awaits in this new chapter of",
+      "control the big picture with deep management tools or go hands on",
+      "amazon com based on the pc original casts the player as a",
+      "a world shaped by bending storylines experience a gripping psychological crime thriller",
+      "with the offers the best of its extensive expertise to let all"
+    ],
+    "category": [
+      "microconsoles gem box",
+      "legacy systems nintendo systems",
+      "game boy advance accessories",
+      "game boy advance games",
+      "game boy color accessories"
+    ]
+  }
+}

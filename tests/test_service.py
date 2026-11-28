@@ -23,7 +23,7 @@ class FakeRepo:
     def neighbors(self, version, item_id, k):
         return self.nb.get(item_id) if item_id in self.nb else None
 
-    def search(self, q, k):
+    def search(self, q, k, any_term=False):
         return [{"item_id": "i1", "title": q}][:k]
 
     def ping(self):

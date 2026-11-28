@@ -12,6 +12,8 @@ from serving.auth import DUMMY_HASH, Unauthorized, hash_password, verify_passwor
 
 MAX_K = 100
 MAX_WISHLIST = 200
+SEARCH_MODES = ("keyword", "semantic", "hybrid")
+HYBRID_DEPTH, RRF_K = 50, 60
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -20,7 +22,8 @@ class Repository(Protocol):
     def recommendations(self, version: str, user_id: str, k: int) -> list[dict]: ...
     def fallback(self, version: str, k: int) -> list[dict]: ...
     def neighbors(self, version: str, item_id: str, k: int) -> list[dict] | None: ...
-    def search(self, query: str, k: int) -> list[dict]: ...
+    def search(self, query: str, k: int, any_term: bool = False) -> list[dict]: ...
+    def semantic_search(self, vector: list[float], k: int) -> list[dict]: ...
     def ping(self) -> bool: ...
     # accounts and wishlists
     def create_user(self, email: str, password_hash: str) -> int | None: ...   # None if the email is taken
@@ -32,9 +35,25 @@ class Repository(Protocol):
     def wishlist_scores(self, version: str, user_id: int, k: int) -> list[dict]: ...
 
 
+class Embedder(Protocol):
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+
 class Tokens(Protocol):
     def issue(self, user_id: int) -> str: ...
     def user_id(self, token: str) -> int: ...
+
+
+def rrf(lists: list[list[dict]], k: int, c: int = RRF_K) -> list[dict]:
+    """Reciprocal rank fusion: score = sum of 1 / (c + rank) over the lists an item is in.
+    Uses ranks only, so the two lists' scores (ts_rank, cosine) need no calibration."""
+    score, row = {}, {}
+    for lst in lists:
+        for r, x in enumerate(lst, 1):
+            score[x["item_id"]] = score.get(x["item_id"], 0.0) + 1.0 / (c + r)
+            row.setdefault(x["item_id"], x)
+    ranked = sorted(score, key=lambda i: (-score[i], i))[:k]
+    return [{**row[i], "score": score[i]} for i in ranked]
 
 
 class NotReady(Exception):
@@ -59,6 +78,7 @@ def check_k(k: int) -> int:
 class Service:
     repo: Repository
     tokens: Tokens | None = None
+    embedder: Embedder | None = None
 
     def _version(self) -> str:
         v = self.repo.active_version()
@@ -85,14 +105,30 @@ class Service:
             raise NotFound(f"unknown item {item_id}")
         return {"item_id": item_id, "model_version": v, "items": items}
 
-    def search(self, q: str, k: int = 10) -> dict:
+    def search(self, q: str, k: int = 10, mode: str = "keyword") -> dict:
+        """keyword: PostgreSQL full-text search on titles (every word must match).
+        semantic: nearest titles by embedding (pgvector).
+        hybrid: reciprocal rank fusion of both top-50 lists (keyword with any word matching)."""
         k = check_k(k)
         q = q.strip()
         if not q:
             raise ValueError("q must not be empty")
         if len(q) > 200:
             raise ValueError("q is too long (max 200 characters)")
-        return {"query": q, "items": self.repo.search(q, k)}
+        if mode not in SEARCH_MODES:
+            raise ValueError(f"mode must be one of {', '.join(SEARCH_MODES)}")
+        if mode == "keyword":
+            items = self.repo.search(q, k)
+        else:
+            if self.embedder is None:
+                raise NotReady("semantic search is not configured")
+            vec = self.embedder.embed([q])[0]
+            if mode == "semantic":
+                items = self.repo.semantic_search(vec, k)
+            else:
+                items = rrf([self.repo.search(q, HYBRID_DEPTH, any_term=True),
+                             self.repo.semantic_search(vec, HYBRID_DEPTH)], k)
+        return {"query": q, "mode": mode, "items": items}
 
     def health(self) -> dict:
         db = self.repo.ping()

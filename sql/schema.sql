@@ -2,6 +2,8 @@
 -- Recommendations are precomputed offline (scripts/export_serving.py) and the API
 -- only reads them, so a request is a single indexed lookup.
 
+CREATE EXTENSION IF NOT EXISTS vector;            -- pgvector (image pgvector/pgvector:pg16)
+
 CREATE TABLE IF NOT EXISTS model_versions (
     version      TEXT PRIMARY KEY,                 -- e.g. v3
     model        TEXT NOT NULL,                    -- als, recent_popular, ranker, ...
@@ -64,3 +66,12 @@ CREATE TABLE IF NOT EXISTS wishlist (
     added_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, item_id)
 );
+
+-- title embeddings for semantic search (scripts/embed_items.py); independent of model versions
+CREATE TABLE IF NOT EXISTS item_embeddings (
+    item_id    TEXT PRIMARY KEY REFERENCES items (item_id),
+    model      TEXT NOT NULL,                       -- e.g. BAAI/bge-small-en-v1.5
+    embedding  VECTOR(384) NOT NULL
+);
+-- approximate nearest neighbours on cosine distance
+CREATE INDEX IF NOT EXISTS item_embeddings_hnsw ON item_embeddings USING hnsw (embedding vector_cosine_ops);
