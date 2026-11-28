@@ -91,7 +91,8 @@ def grid(params):
 
 
 def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOOT, log=print,
-        meta: pd.DataFrame | None = None, ranker_grid: list | None = RANKER_GRID) -> dict:
+        meta: pd.DataFrame | None = None, ranker_grid: list | None = RANKER_GRID,
+        checkpoint=None) -> dict:
     cold = da.cold_start(parts)
     p = da.drop_cold(parts)
     train_valid = pd.concat([p["train"], p["valid"]], ignore_index=True)
@@ -118,11 +119,17 @@ def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOO
         best_params[name] = best["params"]
         log(f"{name:9s} best {best['params']} test {SELECT_BY}={test['summary'][SELECT_BY]['mean']:.4f}")
     if ranker_grid and {"als", "item_knn"} <= set(best_params):
+        if checkpoint:
+            checkpoint(report)                     # base models are saved even if the ranker fails
         try:
             import lightgbm  # noqa: F401
         except ImportError:
             report["ranker_skipped"] = "lightgbm not installed"
             log("ranker skipped: lightgbm not installed")
+        except OSError as e:                       # installed but its native library can't load (macOS: libomp)
+            report["ranker_skipped"] = f"lightgbm could not load: {str(e).splitlines()[0][:160]}"
+            log("ranker skipped: lightgbm is installed but could not load "
+                "(on macOS: `brew install libomp` or `conda install -c conda-forge llvm-openmp`)")
         else:
             rep_r, pu = run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log)
             report["models"]["ranker"] = rep_r
@@ -289,10 +296,15 @@ def main():
     if not args.report:
         parts = da.load_split(args.split, args.category)
         meta = da.load_meta(args.category) if da.meta_path(args.category).exists() else None
-        rep = run(parts, meta=meta)
+        out_json = OUT / f"eval_{args.split}.json"
+
+        def save(rep):
+            rep["split"], rep["category"] = args.split, args.category
+            out_json.write_text(json.dumps(rep, indent=2, default=str))
+
+        rep = run(parts, meta=meta, checkpoint=save)
         write_als_tuning(rep, args.split)
-        rep["split"], rep["category"] = args.split, args.category
-        (OUT / f"eval_{args.split}.json").write_text(json.dumps(rep, indent=2, default=str))
+        save(rep)
     write_markdown()
     print(f"Wrote {OUT / 'results.md'}")
 

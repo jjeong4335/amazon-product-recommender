@@ -122,3 +122,22 @@ def test_ranker_plumbing_with_a_stub_lightgbm(parts, monkeypatch):
     assert set(rep["paired"]) >= {"ranker - als", "ranker - item_knn"}
     md = ev.results_markdown({"timestamp": rep, "last_out": None})
     assert "candidate Recall@100" in md
+
+
+def test_broken_lightgbm_install_skips_ranker_and_keeps_base_results(parts, monkeypatch):
+    """macOS without libomp: `import lightgbm` raises OSError, not ImportError."""
+    import builtins
+    real_import = builtins.__import__
+
+    def broken(name, *a, **k):
+        if name == "lightgbm":
+            raise OSError("dlopen(lib_lightgbm.dylib): Library not loaded: @rpath/libomp.dylib")
+        return real_import(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", broken)
+    saved = []
+    grids = {"als": (ALS, [{"factors": 8, "reg": 0.1, "alpha": 10, "iterations": 3}]),
+             "item_knn": (ItemKNN, {"neighbors": [20], "shrink": [5]})}
+    rep = ev.run(parts, grids, n_boot=20, log=lambda *_: None, checkpoint=lambda r: saved.append(set(r["models"])))
+    assert rep["ranker_skipped"].startswith("lightgbm could not load")
+    assert saved == [{"als", "item_knn"}]          # checkpoint written before the ranker was tried
