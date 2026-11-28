@@ -4,6 +4,7 @@
 #   DATABASE_URL=postgresql://recsys:recsys@localhost:5432/recsys python scripts/export_serving.py --model als
 #   docker compose run --rm -v "$PWD/scripts:/app/scripts" api python scripts/embed_items.py
 #   curl localhost:8000/health
+#   open http://localhost:3000             # web app
 services:
   db:
     image: pgvector/pgvector:pg16     # PostgreSQL 16 + pgvector
@@ -28,5 +29,12 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  web:
+    build:
+      context: ./web
+      args:
+        API_URL: http://api:8000
+    ports: ["3000:3000"]
+    depends_on: [api]
 volumes:
   pgdata:

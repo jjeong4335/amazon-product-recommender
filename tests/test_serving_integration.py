@@ -51,6 +51,8 @@ def test_load_and_query(loaded_db):
     hits = svc.search("zelda", 5)["items"]
     assert hits and all("Zelda" in h["title"] for h in hits)
     assert len(svc.similar(recs["item_id"].iloc[0], 5)["items"]) <= 5
+    some = recs["item_id"].iloc[0]
+    assert svc.item(some)["item_id"] == some and len(svc.popular(3)["items"]) == 3
 
 
 def test_wishlist_against_postgres(loaded_db):

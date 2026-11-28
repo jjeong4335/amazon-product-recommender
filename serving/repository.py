@@ -86,6 +86,11 @@ class PostgresRepository:
         rows = self._all("SELECT id, password_hash FROM users WHERE email = %s", (email,))
         return rows[0] if rows else None
 
+    def item(self, item_id):
+        rows = self._all("""SELECT item_id, title, main_category, platform, price::float8 AS price
+                            FROM items WHERE item_id = %s""", (item_id,))
+        return rows[0] if rows else None
+
     def item_exists(self, item_id):
         return bool(self._all("SELECT 1 FROM items WHERE item_id = %s", (item_id,)))
 
