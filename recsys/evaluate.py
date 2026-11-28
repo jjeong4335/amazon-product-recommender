@@ -145,17 +145,20 @@ def run(parts: dict[str, pd.DataFrame], grids: dict = GRIDS, n_boot: int = N_BOO
 def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
     """Two-stage model: see recsys/ranker.py for the protocol."""
     # stage 1 on train; labels from valid, split into A (fit) and B (early stopping, settings)
+    log("ranker 1/4: refitting ALS + ItemKNN on train")
     als = ALS(**best_params["als"]).fit(p["train"])
     knn = ItemKNN(**best_params["item_knn"]).fit(p["train"])
     rel_valid, _ = relevant_items(p["valid"], p["train"])
     users_a, users_b = split_users_checked(rel_valid)
     feats = rk.CandidateFeatures(als, knn, p["train"], meta)
+    log(f"ranker 2/4: building candidates + features for {len(users_a):,} + {len(users_b):,} valid users")
     cand_a = rk.label(feats.build(users_a), rel_valid)
     cand_b = rk.label(feats.build(users_b), rel_valid)
     train_a, dropped_a = rk.training_groups(cand_a)
     stop_b, dropped_b = rk.training_groups(cand_b)
     rel_b = {u: rel_valid[u] for u in users_b}
     tried = []
+    log(f"ranker 3/4: training LightGBM on {train_a['userId'].nunique():,} users with a positive candidate")
     for prm in ranker_grid:
         model = rk.fit_ranker(train_a, stop_b, prm, SEED)
         recs_b = rk.rank_with(model, cand_b, K)              # all B users, not only those with positives
@@ -166,6 +169,7 @@ def run_ranker(p, train_valid, best_params, meta, ranker_grid, n_boot, log):
     best = max(tried, key=lambda t: t["valid_b"][SELECT_BY])
 
     # test: stage 1 refit on train + valid, candidates and features rebuilt, scored once
+    log("ranker 4/4: refitting ALS + ItemKNN on train + valid, scoring test once")
     als_t = ALS(**best_params["als"]).fit(train_valid)
     knn_t = ItemKNN(**best_params["item_knn"]).fit(train_valid)
     rel_test, emptied = relevant_items(p["test"], train_valid)
