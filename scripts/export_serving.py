@@ -76,7 +76,7 @@ def build_tables(all_df: pd.DataFrame, meta: pd.DataFrame | None, model_name: st
         cat = items["item_id"].map(m["categories"])
         items["kind"] = [item_kind(c, t) for c, t in zip(cat, items["title"])]
         systems = [item_system(c) for c in cat]
-        items["system"], items["system_older"] = [s for s, _ in systems], [o for _, o in systems]
+        items["system"], items["system_older"] = [s if isinstance(s, str) else None for s, _ in systems], [o for _, o in systems]
     else:
         items["title"], items["main_category"], items["platform"], items["price"] = "", None, None, None
         items["image_url"], items["kind"], items["system"], items["system_older"] = None, None, None, False

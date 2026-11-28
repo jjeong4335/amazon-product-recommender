@@ -38,7 +38,7 @@ test("search by meaning, narrowed by filters, and filters without a query", asyn
 
   // the same query within one platform: only that platform's products
   await page.getByTestId("filters-toggle").click();
-  await page.getByTestId("system-PlayStation 5").click();
+  await page.getByTestId("family-playstation").click();
   await expect(titles.first()).toContainText("Adventure Quest");
   for (const t of await titles.allTextContents()) expect(t).toContain("Adventure Quest");
 

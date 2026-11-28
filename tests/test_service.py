@@ -101,6 +101,9 @@ def test_browse_validates_filters_and_embeds_only_with_a_query():
     assert repo.last_browse[0]["rated_in"] == ["Early Childhood", "Everyone", "Everyone 10+"]
     with pytest.raises(ValueError):
         svc.browse("", 5, rated_max="R")
+    assert svc.browse("", 5, family="nintendo")["filters"] == {"family": "nintendo"}
+    with pytest.raises(ValueError):
+        svc.browse("", 5, family="sega")
 
 
 def test_item_detail_and_popular():

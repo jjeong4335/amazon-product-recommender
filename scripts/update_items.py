@@ -28,7 +28,7 @@ def main():
     meta = da.load_meta(da.CATEGORY, items=set(all_df["itemId"]))
     meta["kind"] = [da.item_kind(c, t) for c, t in zip(meta["categories"], meta["title"])]
     systems = [da.item_system(c) for c in meta["categories"]]
-    meta["system"], meta["system_older"] = [s for s, _ in systems], [o for _, o in systems]
+    meta["system"], meta["system_older"] = [s if isinstance(s, str) else None for s, _ in systems], [o for _, o in systems]
     trending = ex.build_trending(all_df, meta.set_index("itemId")["kind"])
     details = item_info.read_details(da.meta_path(), set(all_df["itemId"]))
     stats = item_info.review_stats(all_df)

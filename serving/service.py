@@ -15,6 +15,7 @@ MAX_WISHLIST = 200
 SEARCH_MODES = ("keyword", "semantic", "hybrid")
 TRENDING_KINDS = ("game", "hardware")
 BROWSE_KINDS = ("game", "console", "accessory")
+FAMILIES = ("playstation", "xbox", "nintendo", "pc", "etc")
 AGE_RATINGS = ("Early Childhood", "Everyone", "Everyone 10+", "Teen", "Mature", "Adults Only")   # ESRB, youngest first
 HYBRID_DEPTH, RRF_K = 50, 60
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -106,7 +107,7 @@ class Service:
 
     def browse(self, q: str = "", k: int = 24, system: str | None = None, kind: str | None = None,
                rated: str | None = None, year_min: int | None = None, rating_min: float | None = None,
-               rated_max: str | None = None) -> dict:
+               rated_max: str | None = None, family: str | None = None) -> dict:
         """Search by meaning within filters, or, with no query, the most reviewed products
         that match them. Filters: platform (system), product kind, ESRB rating, released in or
         after a year, minimum Amazon star rating."""
@@ -123,10 +124,12 @@ class Service:
         for name, v in (("system", system), ("rated", rated)):
             if v is not None and len(v) > 60:
                 raise ValueError(f"{name} is too long")
+        if family is not None and family not in FAMILIES:
+            raise ValueError(f"family must be one of {', '.join(FAMILIES)}")
         if rated_max is not None and rated_max not in AGE_RATINGS:
             raise ValueError(f"rated_max must be one of {', '.join(AGE_RATINGS)}")
         rated_in = list(AGE_RATINGS[:AGE_RATINGS.index(rated_max) + 1]) if rated_max else None
-        filters = {"system": system, "kind": kind, "rated": rated, "rated_in": rated_in,
+        filters = {"system": system, "family": family, "kind": kind, "rated": rated, "rated_in": rated_in,
                    "year_min": year_min, "rating_min": rating_min}
         vector = None
         if q:

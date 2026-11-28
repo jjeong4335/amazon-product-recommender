@@ -13,8 +13,9 @@ type Facets = {
   systems: { system: string; older: boolean; n: number }[];
   rated: { rated: string; n: number }[];
 };
-type Filters = { system: string; kind: string; rated_max: string; year_min: string; rating_min: string };
-const NONE: Filters = { system: "", kind: "", rated_max: "", year_min: "", rating_min: "" };
+type Filters = { family: string; kind: string; rated_max: string; year_min: string; rating_min: string };
+const NONE: Filters = { family: "", kind: "", rated_max: "", year_min: "", rating_min: "" };
+const FAMILIES = [["playstation", "PlayStation"], ["xbox", "Xbox"], ["nintendo", "Nintendo"], ["pc", "PC"], ["etc", "Etc"]];
 
 const KINDS = [["game", "Games"], ["console", "Consoles"], ["accessory", "Accessories"]];
 // sliders: the leftmost (or rightmost, for age) position means "any"
@@ -70,15 +71,13 @@ export default function SearchPage() {
 
   const toggle = (key: keyof Filters, v: string) => setFilters({ ...filters, [key]: filters[key] === v ? "" : v });
   const chips: [keyof Filters, string][] = [
-    ["system", filters.system],
+    ["family", FAMILIES.find(([v]) => v === filters.family)?.[1] ?? ""],
     ["kind", KINDS.find(([v]) => v === filters.kind)?.[1] ?? ""],
     ["rated_max", filters.rated_max && `Up to ${filters.rated_max}`],
     ["year_min", filters.year_min && `${filters.year_min} or later`],
     ["rating_min", filters.rating_min && `★ ${filters.rating_min}+`],
   ].filter(([, l]) => l) as [keyof Filters, string][];
 
-  const current = facets?.systems.filter((s) => !s.older) ?? [];
-  const older = facets?.systems.filter((s) => s.older) ?? [];
 
   return (
     <>
@@ -89,8 +88,11 @@ export default function SearchPage() {
           <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={200} aria-label="Search"
                  placeholder='Try "racing wheel for xbox" or "cozy farming game"' data-testid="search-input" />
           <button type="submit" disabled={loading} data-testid="search-submit">Search</button>
-          <button type="button" className="secondary" aria-expanded={open} aria-controls="filter-panel"
+          <button type="button" className="secondary filters-btn" aria-expanded={open} aria-controls="filter-panel"
                   onClick={() => setOpen(!open)} data-testid="filters-toggle">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" />
+            </svg>
             Filters{nActive > 0 ? ` · ${nActive}` : ""}
           </button>
         </form>
@@ -112,17 +114,9 @@ export default function SearchPage() {
             <div>
               <p className="filter-label">Platform</p>
               <div className="pills">
-                {current.map((x) => (
-                  <Pill key={x.system} on={filters.system === x.system} testId={`system-${x.system}`}
-                        onClick={() => toggle("system", x.system)}>{x.system}</Pill>
+                {FAMILIES.map(([v, l]) => (
+                  <Pill key={v} on={filters.family === v} testId={`family-${v}`} onClick={() => toggle("family", v)}>{l}</Pill>
                 ))}
-                {older.length > 0 && (
-                  <select className="pill-select" value={older.some((x) => x.system === filters.system) ? filters.system : ""}
-                          onChange={(e) => setFilters({ ...filters, system: e.target.value })} aria-label="Older systems">
-                    <option value="">Older systems</option>
-                    {older.map((x) => <option key={x.system} value={x.system}>{x.system}</option>)}
-                  </select>
-                )}
               </div>
             </div>
             <div>
@@ -148,8 +142,9 @@ export default function SearchPage() {
             <div>
               <p className="filter-label">Rating</p>
               <div className="pills">
-                {[["4", "★ 4+"], ["4.5", "★ 4.5+"]].map(([v, l]) => (
-                  <Pill key={v} on={filters.rating_min === v} testId={`rating-${v}`} onClick={() => toggle("rating_min", v)}>{l}</Pill>
+                {[["", "Any"], ["4", "★ 4+"], ["4.5", "★ 4.5+"]].map(([v, l]) => (
+                  <Pill key={v || "any"} on={filters.rating_min === v} testId={`rating-${v || "any"}`}
+                        onClick={() => setFilters({ ...filters, rating_min: v })}>{l}</Pill>
                 ))}
               </div>
             </div>

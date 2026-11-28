@@ -66,8 +66,9 @@ def browse(q: str = Query("", max_length=200), k: int = Query(24, ge=1, le=MAX_K
            year_min: int | None = Query(None, ge=1970, le=2030),
            rating_min: float | None = Query(None, ge=1, le=5),
            rated_max: str | None = Query(None, max_length=30),
+           family: str | None = Query(None, pattern="^(playstation|xbox|nintendo|pc|etc)$"),
            svc: Service = Depends(get_service)):
-    return _call(svc.browse, q, k, system, kind, rated, year_min, rating_min, rated_max)
+    return _call(svc.browse, q, k, system, kind, rated, year_min, rating_min, rated_max, family)
 
 
 @app.get("/facets")

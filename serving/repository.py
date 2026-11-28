@@ -8,6 +8,14 @@ from psycopg_pool import ConnectionPool
 DSN = os.environ.get("DATABASE_URL", "postgresql://recsys:recsys@localhost:5432/recsys")
 
 
+# platform families for the filter; older systems belong to their family (PS2 -> PlayStation)
+FAMILY_SQL = r"""CASE WHEN i.system ~* '(playstation|psp|vita)' THEN 'playstation'
+                      WHEN i.system ~* 'xbox' THEN 'xbox'
+                      WHEN i.system ~* '(nintendo|wii|game ?boy|gamecube|\mnes\M|n64|switch)' THEN 'nintendo'
+                      WHEN i.system = 'PC' THEN 'pc'
+                      WHEN i.system IS NOT NULL THEN 'etc' END"""
+
+
 class PostgresRepository:
     def __init__(self, dsn: str = DSN, min_size: int = 1, max_size: int = 10):
         self.pool = ConnectionPool(dsn, min_size=min_size, max_size=max_size,
@@ -80,6 +88,7 @@ class PostgresRepository:
         Without one: most reviewed in the last 180 days of the data first."""
         from serving.embedding import to_pgvector
         conditions = {"system": "i.system = %s", "kind": "i.kind = %s", "rated": "d.rated = %s", "rated_in": "d.rated = ANY(%s)",
+                      "family": f"({FAMILY_SQL}) = %s",
                       "year_min": "d.release_date >= make_date(%s, 1, 1)", "rating_min": "i.rating >= %s"}
         where = ["i.title <> ''"] + [sql for f, sql in conditions.items() if filters.get(f) is not None]
         params = [filters[f] for f in conditions if filters.get(f) is not None]
