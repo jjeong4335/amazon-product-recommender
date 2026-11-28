@@ -2,7 +2,7 @@
 
 Recommends Video Games from 814K Amazon reviews (Amazon Reviews 2023, 5-core), and shows each model beats the last on the official time-based split, with bootstrap confidence intervals.
 
-> **Status:** stages 1-2 of 6 done (data pipeline, evaluation). Results below are TBD until the first run on the real data; every number is generated from `results/*.json`, never typed by hand.
+> **Status:** stages 1-3 of 6 coded (data, evaluation, models). Results below are TBD until the first run on the real data; every number is generated from `results/*.json`, never typed by hand.
 
 ## Stages
 
@@ -10,7 +10,7 @@ Recommends Video Games from 814K Amazon reviews (Amazon Reviews 2023, 5-core), a
 |---|---|---|
 | 1. Data | official splits + metadata loader, Parquet cache, data quality report, cold-start accounting | done (tested on fake files) |
 | 2. Evaluation | Recall@10 / NDCG@10, 95% bootstrap CIs, paired bootstrap between models, both official splits | done (tested on fake files) |
-| 3. Models | Popular, RecentPopular, ItemKNN, ALS (numpy), LightGBM LambdaRank on RRF-merged candidates | Popular / ItemKNN / ALS in place; rest planned |
+| 3. Models | Popular, RecentPopular, ItemKNN, ALS (numpy), LightGBM LambdaRank on RRF-merged candidates | code + tests (ranker verified with a LightGBM stub; real run pending) |
 | 4. Serving | FastAPI + PostgreSQL + Docker + CI, p50/p95 latency | planned |
 | 5. Docs | README, INTERVIEW.md, DECISIONS.md | planned |
 | 6. LLM | natural-language search, personalised re-ranking, grounded reasons | planned |
