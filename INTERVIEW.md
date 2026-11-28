@@ -87,3 +87,15 @@ A. The lookup is already indexed, so first add a read replica and connection poo
 **Q (validation). How is it tested?**
 A. Rules live in a framework-free service layer tested with an in-memory repository; the FastAPI layer is tested for status codes (422 / 404 / 503); CI runs schema → load → query against a real PostgreSQL 16 service, and the real LightGBM ranker end to end.
 > 메모: CI에서 실제 DB를 띄워서 테스트한다는 점을 강조해요.
+
+**Q (applied). How did you add semantic search, and how do you know it's better?**
+A. I embedded item titles with bge-small (fastembed/ONNX, so no PyTorch in the API image) into pgvector with an HNSW index, and added `mode=semantic|hybrid` to `/search`. To compare fairly, both indexes see only the title, and the queries come from other metadata fields. On 125 category queries like "xbox one headsets", precision@10 went from 0.107 with full-text search to 0.348, a paired difference of +0.241 [+0.196, +0.288]. Full-text search also returned nothing for 20 of them.
+> 메모: "공정한 비교"(같은 텍스트, 다른 필드에서 만든 검색어)를 먼저 말해요.
+
+**Q (applied). Didn't hybrid search beat both?**
+A. That was my expectation, and it was wrong here. Hybrid was significantly worse than semantic alone (−0.072 on category queries). To get results for long queries, the keyword half must accept any matching word, and that list is weak (0.146). Reciprocal rank fusion only sees ranks, so a weak list pulls good items down. I kept hybrid as an option for exact-name queries and made the decision from the measurement.
+> 메모: 예상이 틀렸고, 측정으로 결정했다는 이야기예요. 면접에서 좋은 소재예요.
+
+**Q (validation). What does the HNSW index cost you?**
+A. Exactness. I measured it against an exact sequential scan on the same query vectors: 99.2% of the exact top 10 on category queries and 95.1% on description queries at `ef_search = 100`. A semantic query takes 13–14 ms median including embedding the query. With 25k items an exact scan would also be feasible. The index matters as the catalogue grows, and `ef_search` is the knob between recall and speed.
+> 메모: ANN은 정확도를 속도와 바꾸는 것이고, 그 비용을 직접 쟀다는 점을 말해요.
