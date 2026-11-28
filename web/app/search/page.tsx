@@ -20,6 +20,7 @@ const FAMILIES = [["playstation", "PlayStation"], ["xbox", "Xbox"], ["nintendo",
 const KINDS = [["game", "Games"], ["console", "Consoles"], ["accessory", "Accessories"]];
 // sliders: the leftmost (or rightmost, for age) position means "any"
 const AGES = ["Early Childhood", "Everyone", "Everyone 10+", "Teen", "Mature", "Adults Only"];
+const AGE_SEGMENTS = [["Everyone", "E"], ["Everyone 10+", "E10+"], ["Teen", "T"], ["Mature", "M"], ["", "Any"]];
 const YEAR_FROM = 1990, YEAR_TO = 2023; // released-year slider bounds
 
 export default function SearchPage() {
@@ -132,15 +133,25 @@ export default function SearchPage() {
                 ))}
               </div>
             </div>
-            <label className="range">
-              <span className="filter-label">Age rating up to: <strong>{filters.rated_max || "any"}</strong></span>
-              <input type="range" min={0} max={AGES.length} step={1} data-testid="filter-age"
-                     value={filters.rated_max ? AGES.indexOf(filters.rated_max) : AGES.length}
-                     onChange={(e) => { const i = +e.target.value; setFilters({ ...filters, rated_max: i >= AGES.length ? "" : AGES[i] }); }} />
-            </label>
+            <div>
+              <p className="filter-label">Age rating up to: <strong>{filters.rated_max || "any"}</strong></p>
+              <div className="seg" role="radiogroup" aria-label="Age rating up to" data-testid="filter-age">
+                {AGE_SEGMENTS.map(([v, l]) => {
+                  const on = v === "" ? !filters.rated_max
+                    : !!filters.rated_max && AGES.indexOf(v) <= AGES.indexOf(filters.rated_max);
+                  return (
+                    <button key={l} type="button" role="radio" aria-checked={filters.rated_max === v}
+                            className={on ? "on" : ""} data-testid={`age-${l}`}
+                            onClick={() => setFilters({ ...filters, rated_max: v })}>{l}</button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="range">
               <span className="filter-label">Released: <strong>{yearLabel}</strong></span>
-              <div className="dual" data-testid="filter-year">
+              <div className="dual" data-testid="filter-year"
+                   style={{ ["--lo" as string]: `${((lo - YEAR_FROM) / (YEAR_TO - YEAR_FROM)) * 100}%`,
+                            ["--hi" as string]: `${((hi - YEAR_FROM) / (YEAR_TO - YEAR_FROM)) * 100}%` }}>
                 <input type="range" min={YEAR_FROM} max={YEAR_TO} step={1} aria-label="Released from" value={lo}
                        data-testid="filter-year-min"
                        onChange={(e) => { const v = Math.min(+e.target.value, hi);
@@ -150,6 +161,7 @@ export default function SearchPage() {
                        onChange={(e) => { const v = Math.max(+e.target.value, lo);
                          setFilters({ ...filters, year_max: v >= YEAR_TO ? "" : String(v) }); }} />
               </div>
+              <div className="ticks"><span>{YEAR_FROM}</span><span>{YEAR_TO}</span></div>
             </div>
             <div>
               <p className="filter-label">Rating</p>

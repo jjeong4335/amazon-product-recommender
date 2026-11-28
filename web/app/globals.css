@@ -188,3 +188,19 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
 .range .dual input[type="range"] { position: absolute; left: 0; top: 2px; width: 100%; margin: 0; background: transparent; pointer-events: none; }
 .range .dual input[type="range"]::-webkit-slider-thumb { pointer-events: auto; }
 .range .dual input[type="range"]::-moz-range-thumb { pointer-events: auto; }
+
+/* age rating: segmented control */
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { flex: 1; height: 34px; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0;
+  background: transparent; color: var(--ink); font-size: 0.85rem; font-weight: 500; }
+.seg button:first-child { border-left: 0; }
+.seg button.on { background: #eef0fb; color: #2a37a0; }
+/* released: small filled dots, coloured range */
+.dual::after { content: ""; position: absolute; top: 11px; height: 4px; border-radius: 2px; background: #3446c7;
+  left: var(--lo, 0%); width: calc(var(--hi, 100%) - var(--lo, 0%)); }
+.range .dual input[type="range"] { z-index: 1; }
+.range .dual input[type="range"]::-webkit-slider-thumb { width: 16px; height: 16px; background: #3446c7; border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #3446c7; }
+.range .dual input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; background: #3446c7; border: 2px solid #fff;
+  box-shadow: 0 0 0 1px #3446c7; }
+.ticks { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
