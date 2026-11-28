@@ -36,6 +36,16 @@ better than the last with an evaluation that can't peek at the future.
 
 _Run `python -m recsys.evaluate` to produce `results/results.md`._
 
+## Data (Amazon Reviews 2023, Video_Games 5-core)
+
+```bash
+bash scripts/download_data.sh        # official timestamp + last_out splits and item metadata -> data/raw/
+python -m recsys.data_quality        # reports/data_quality_timestamp.md
+python -m recsys.data_quality --split last_out
+```
+
+Interactions are reviews, not a full purchase history. Source: Hou et al. 2024, *Bridging Language and Items for Retrieval and Recommendation* (BLaIR), arXiv:2403.03952, McAuley Lab, UCSD. No license is stated; this is a non-commercial portfolio project and the data are not redistributed.
+
 ## Run
 
 ```bash
