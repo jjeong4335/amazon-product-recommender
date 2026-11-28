@@ -236,9 +236,13 @@ def results_markdown(reports: dict[str, dict | None]) -> str:
         r = rep["models"].get("ranker")
         if r:
             c, tg = r["candidates"], r["training_groups"]
-            lines += ["", f"Ranker candidates: union of the top {c['per_source']} from "
-                      f"{', '.join(c['sources'])} ({c['avg_per_user']:.0f} items per user on average); "
-                      f"candidate recall = {c['recall_test']:.4f} on test (the ceiling for the ranker). "
+            if "per_source" in c:      # current candidate design
+                cand = (f"union of the top {c['per_source']} from {', '.join(c['sources'])} "
+                        f"({c['avg_per_user']:.0f} items per user on average); candidate recall = {c['recall_test']:.4f}")
+            else:                       # results saved by the first ranker version
+                cand = (f"RRF (k={c['rrf_k']}) of ALS + ItemKNN cut to {c['n']} (first ranker version); "
+                        f"candidate recall = {c['recall@100_test']:.4f}")
+            lines += ["", f"Ranker candidates: {cand} on test (the ceiling for the ranker). "
                       f"Training users A/B = {tg['users_A']:,}/{tg['users_B']:,}; dropped from training for having no "
                       f"positive candidate: {tg['A_dropped_no_positive']:,}/{tg['B_dropped_no_positive']:,} "
                       "(still scored in every evaluation)."]
