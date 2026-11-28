@@ -156,7 +156,10 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
 .rating-line .stars { font-size: 1rem; }
 
 /* search filters */
-.filters { display: flex; flex-wrap: wrap; gap: 12px 16px; margin-top: 16px; align-items: flex-end; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 22px; margin-top: 14px;
+  padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; align-items: end; }
+.filters .range input { width: 100%; accent-color: var(--score); }
+.filters .range strong { color: var(--ink); font-weight: 600; }
 .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
 .filters select { font: inherit; font-size: 0.95rem; padding: 8px 10px; min-width: 9.5rem; border: 1px solid var(--line);
   border-radius: 6px; background: var(--panel); color: var(--ink); }

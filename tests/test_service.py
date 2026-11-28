@@ -97,6 +97,10 @@ def test_browse_validates_filters_and_embeds_only_with_a_query():
         Service(FakeRepo()).browse("racing", 5)                    # a query needs the embedding model
     assert Service(FakeRepo()).browse("", 5)["items"]              # filters alone don't
     assert svc.facets()["systems"][0]["system"] == "PC"
+    svc.browse("", 5, rated_max="Everyone 10+")
+    assert repo.last_browse[0]["rated_in"] == ["Early Childhood", "Everyone", "Everyone 10+"]
+    with pytest.raises(ValueError):
+        svc.browse("", 5, rated_max="R")
 
 
 def test_item_detail_and_popular():

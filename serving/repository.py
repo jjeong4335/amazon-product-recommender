@@ -79,7 +79,7 @@ class PostgresRepository:
         scan, because an approximate index filtered afterwards can return fewer than k rows.
         Without one: most reviewed in the last 180 days of the data first."""
         from serving.embedding import to_pgvector
-        conditions = {"system": "i.system = %s", "kind": "i.kind = %s", "rated": "d.rated = %s",
+        conditions = {"system": "i.system = %s", "kind": "i.kind = %s", "rated": "d.rated = %s", "rated_in": "d.rated = ANY(%s)",
                       "year_min": "d.release_date >= make_date(%s, 1, 1)", "rating_min": "i.rating >= %s"}
         where = ["i.title <> ''"] + [sql for f, sql in conditions.items() if filters.get(f) is not None]
         params = [filters[f] for f in conditions if filters.get(f) is not None]

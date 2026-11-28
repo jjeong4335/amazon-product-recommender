@@ -13,12 +13,13 @@ type Facets = {
   systems: { system: string; older: boolean; n: number }[];
   rated: { rated: string; n: number }[];
 };
-type Filters = { system: string; kind: string; rated: string; year_min: string; rating_min: string };
-const NONE: Filters = { system: "", kind: "", rated: "", year_min: "", rating_min: "" };
+type Filters = { system: string; kind: string; rated_max: string; year_min: string; rating_min: string };
+const NONE: Filters = { system: "", kind: "", rated_max: "", year_min: "", rating_min: "" };
 
 const KINDS = [["game", "Games"], ["console", "Consoles"], ["accessory", "Accessories"]];
-const YEARS = ["2020", "2015", "2010", "2000"];
-const RATINGS = [["4", "4 stars and up"], ["4.5", "4.5 stars and up"]];
+// sliders: the leftmost (or rightmost, for age) position means "any"
+const AGES = ["Early Childhood", "Everyone", "Everyone 10+", "Teen", "Mature", "Adults Only"];
+const YEAR_FROM = 1990, YEAR_TO = 2023;
 
 export default function SearchPage() {
   const { ready, signedIn } = useAuth();
@@ -32,7 +33,9 @@ export default function SearchPage() {
   const [recs, setRecs] = useState<RecList | null>(null);
   const [recsError, setRecsError] = useState<string | null>(null);
 
-  const active = submitted !== "" || Object.values(filters).some(Boolean);
+  const [open, setOpen] = useState(false);
+  const nActive = Object.values(filters).filter(Boolean).length;
+  const active = submitted !== "" || nActive > 0;
 
   useEffect(() => {
     api<Facets>("/facets").then(setFacets).catch(() => setFacets({ systems: [], rated: [] }));
@@ -80,55 +83,61 @@ export default function SearchPage() {
           <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={200} aria-label="Search"
                  placeholder='Try "racing wheel for xbox" or "cozy farming game"' data-testid="search-input" />
           <button type="submit" disabled={loading} data-testid="search-submit">Search</button>
+          <button type="button" className="secondary" aria-expanded={open} aria-controls="filter-panel"
+                  onClick={() => setOpen(!open)} data-testid="filters-toggle">
+            Filters{nActive > 0 ? ` (${nActive})` : ""}
+          </button>
         </form>
 
-        <div className="filters" data-testid="filters">
-          <label>Platform
-            <select value={filters.system} onChange={set("system")} data-testid="filter-system">
-              <option value="">Any</option>
-              {current.length > 0 && (
-                <optgroup label="Current">
-                  {current.map((s) => <option key={s.system} value={s.system}>{s.system}</option>)}
-                </optgroup>
-              )}
-              {older.length > 0 && (
-                <optgroup label="Older systems">
-                  {older.map((s) => <option key={s.system} value={s.system}>{s.system}</option>)}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          <label>Type
-            <select value={filters.kind} onChange={set("kind")} data-testid="filter-kind">
-              <option value="">Any</option>
-              {KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-          </label>
-          <label>Age rating
-            <select value={filters.rated} onChange={set("rated")} data-testid="filter-rated">
-              <option value="">Any</option>
-              {facets?.rated.map((r) => <option key={r.rated} value={r.rated}>{r.rated}</option>)}
-            </select>
-          </label>
-          <label>Released
-            <select value={filters.year_min} onChange={set("year_min")} data-testid="filter-year">
-              <option value="">Any time</option>
-              {YEARS.map((y) => <option key={y} value={y}>{y} or later</option>)}
-            </select>
-          </label>
-          <label>Rating
-            <select value={filters.rating_min} onChange={set("rating_min")} data-testid="filter-rating">
-              <option value="">Any</option>
-              {RATINGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-          </label>
-          {active && (
-            <button type="button" className="link" data-testid="filters-clear"
-                    onClick={() => { setFilters(NONE); setQ(""); setSubmitted(""); }}>
-              Clear
-            </button>
-          )}
-        </div>
+        {open && (
+          <div className="filters" id="filter-panel" data-testid="filters">
+            <label>Platform
+              <select value={filters.system} onChange={set("system")} data-testid="filter-system">
+                <option value="">Any</option>
+                {current.length > 0 && (
+                  <optgroup label="Current">
+                    {current.map((s) => <option key={s.system} value={s.system}>{s.system}</option>)}
+                  </optgroup>
+                )}
+                {older.length > 0 && (
+                  <optgroup label="Older systems">
+                    {older.map((s) => <option key={s.system} value={s.system}>{s.system}</option>)}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+            <label>Type
+              <select value={filters.kind} onChange={set("kind")} data-testid="filter-kind">
+                <option value="">Any</option>
+                {KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </label>
+            <label className="range">
+              <span>Age rating: <strong>{filters.rated_max ? `up to ${filters.rated_max}` : "any"}</strong></span>
+              <input type="range" min={0} max={AGES.length} step={1} data-testid="filter-age"
+                     value={filters.rated_max ? AGES.indexOf(filters.rated_max) : AGES.length}
+                     onChange={(e) => { const i = +e.target.value; setFilters({ ...filters, rated_max: i >= AGES.length ? "" : AGES[i] }); }} />
+            </label>
+            <label className="range">
+              <span>Released: <strong>{filters.year_min ? `${filters.year_min} or later` : "any time"}</strong></span>
+              <input type="range" min={YEAR_FROM - 1} max={YEAR_TO} step={1} data-testid="filter-year"
+                     value={filters.year_min || YEAR_FROM - 1}
+                     onChange={(e) => { const y = +e.target.value; setFilters({ ...filters, year_min: y < YEAR_FROM ? "" : String(y) }); }} />
+            </label>
+            <label className="range">
+              <span>Rating: <strong>{filters.rating_min ? `${filters.rating_min} stars and up` : "any"}</strong></span>
+              <input type="range" min={0} max={5} step={0.5} data-testid="filter-rating"
+                     value={filters.rating_min || 0}
+                     onChange={(e) => { const r = +e.target.value; setFilters({ ...filters, rating_min: r < 1 ? "" : String(r) }); }} />
+            </label>
+            {active && (
+              <button type="button" className="link" data-testid="filters-clear"
+                      onClick={() => { setFilters(NONE); setQ(""); setSubmitted(""); }}>
+                Clear all
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       {active ? (
