@@ -237,3 +237,7 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
 .yr-tick::before { content: ""; position: absolute; inset: -6px -8px; }
 .yr-tick:focus-visible { outline: 2px solid #3446c7; outline-offset: 3px; }
 .yr-axis { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+/* panel layout: buttons on the left (platform, type, rating), range controls on the right (age, released) */
+.filters { grid-template-areas: "platform age" "type year" "rating year"; }
+@media (max-width: 640px) { .filters { grid-template-areas: "platform" "type" "rating" "age" "year"; } }
