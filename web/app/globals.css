@@ -136,3 +136,14 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
 .tabs { display: flex; gap: 6px; margin: 4px 0 16px; }
 .tab { background: transparent; color: var(--muted); border: 1px solid var(--line); padding: 6px 14px; font-weight: 600; }
 .tab.on { color: var(--ink); border-color: var(--ink); background: var(--panel); }
+
+/* product page */
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 22px 0 12px; font-size: 0.95rem; }
+.facts div { display: contents; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.about { max-width: 72ch; }
+.features { padding-left: 1.1em; margin: 0 0 14px; }
+.features li { margin: 4px 0; }
+.description { white-space: pre-line; margin: 0 0 6px; }
+.description.clamped { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }

@@ -80,6 +80,20 @@ def build_tables(all_df: pd.DataFrame, meta: pd.DataFrame | None, model_name: st
     return items, rec_rows, neighbors, fallback
 
 
+def load_item_info(cur, details: list[dict], stats: pd.DataFrame) -> None:
+    """Replace item_details and item_stats (product page). Runs inside the caller's transaction."""
+    import json
+    cur.execute("DELETE FROM item_details")
+    cur.execute("DELETE FROM item_stats")
+    cols = ["item_id", "description", "features", "release_date", "date_source", "rated", "publisher", "manufacturer"]
+    with cur.copy(f"COPY item_details ({', '.join(cols)}) FROM STDIN") as cp:
+        for d in details:
+            cp.write_row([json.dumps(d[c]) if c == "features" else d[c] for c in cols])
+    with cur.copy("COPY item_stats (item_id, reviews, mean_rating, first_review, last_review) FROM STDIN") as cp:
+        for r in stats.itertuples(index=False):
+            cp.write_row((r.item_id, int(r.reviews), float(r.mean_rating), r.first_review, r.last_review))
+
+
 TRENDING_GROUPS = {"game": {"game"}, "hardware": {"console", "accessory"}}
 
 

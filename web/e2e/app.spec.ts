@@ -59,6 +59,11 @@ test("sign up, save a game, get recommendations from the wishlist", async ({ pag
 
   await page.goto("/item/demo-adv-0");
   await expect(page.getByTestId("item-title")).toHaveText("Sky Ruins Adventure Quest");
+  // product details: listing facts, review numbers from the data, listing text
+  await expect(page.getByTestId("facts")).toContainText("Released");
+  await expect(page.getByTestId("facts")).toContainText("ESRB rating");
+  await expect(page.getByTestId("facts")).toContainText(/Reviews in this data\s*\d+, average/);
+  await expect(page.getByTestId("about")).toContainText("invented product in the demo catalogue");
   await page.getByTestId("wishlist-toggle").click();
   await expect(page.getByTestId("wishlist-toggle")).toHaveText(/In your wishlist/);
 

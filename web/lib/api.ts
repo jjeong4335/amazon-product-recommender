@@ -12,6 +12,22 @@ export type Item = {
   because?: { item_id: string; title?: string | null } | null;
 };
 
+// GET /items/{id}: the product page
+export type ItemPage = Item & {
+  kind?: "game" | "console" | "accessory" | "other" | null;
+  description?: string | null;
+  features: string[];
+  release_date?: string | null; // ISO date
+  date_source?: "release" | "first_available" | null;
+  rated?: string | null;
+  publisher?: string | null;
+  manufacturer?: string | null;
+  reviews?: number | null;
+  mean_rating?: number | null;
+  first_review?: string | null;
+  last_review?: string | null;
+};
+
 export type SearchMode = "semantic" | "keyword" | "hybrid";
 
 export type RecList = {

@@ -89,3 +89,22 @@ CREATE TABLE IF NOT EXISTS trending (
     item_id        TEXT NOT NULL REFERENCES items (item_id),
     PRIMARY KEY (model_version, kind, rank)
 );
+
+-- product page: metadata details and review statistics of the served data (scripts/update_items.py)
+CREATE TABLE IF NOT EXISTS item_details (
+    item_id       TEXT PRIMARY KEY REFERENCES items (item_id),
+    description   TEXT,
+    features      JSONB NOT NULL DEFAULT '[]',
+    release_date  DATE,
+    date_source   TEXT,                             -- release | first_available (first listed on Amazon)
+    rated         TEXT,                             -- ESRB, e.g. Teen
+    publisher     TEXT,
+    manufacturer  TEXT
+);
+CREATE TABLE IF NOT EXISTS item_stats (
+    item_id       TEXT PRIMARY KEY REFERENCES items (item_id),
+    reviews       INTEGER NOT NULL,
+    mean_rating   REAL,
+    first_review  DATE,
+    last_review   DATE
+);

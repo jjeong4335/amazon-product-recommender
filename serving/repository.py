@@ -93,8 +93,15 @@ class PostgresRepository:
         return rows[0] if rows else None
 
     def item(self, item_id):
-        rows = self._all("""SELECT item_id, title, main_category, platform, price::float8 AS price, image_url
-                            FROM items WHERE item_id = %s""", (item_id,))
+        rows = self._all(
+            """SELECT i.item_id, i.title, i.main_category, i.platform, i.price::float8 AS price, i.image_url, i.kind,
+                      d.description, coalesce(d.features, '[]'::jsonb) AS features, d.release_date, d.date_source,
+                      d.rated, d.publisher, d.manufacturer,
+                      s.reviews, s.mean_rating::float8 AS mean_rating, s.first_review, s.last_review
+               FROM items i
+               LEFT JOIN item_details d USING (item_id)
+               LEFT JOIN item_stats s USING (item_id)
+               WHERE i.item_id = %s""", (item_id,))
         return rows[0] if rows else None
 
     def item_exists(self, item_id):
