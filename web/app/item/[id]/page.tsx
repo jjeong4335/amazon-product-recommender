@@ -71,7 +71,8 @@ export default function ItemPage() {
         </div>
       </section>
       <section>
-        <h2>People who reviewed this also reviewed</h2>
+        <h2>You may also like</h2>
+        <p className="muted small">Based on what other people who reviewed this product also reviewed.</p>
         <Status loading={similar === null} empty={similar?.length === 0 ? "No similar products yet." : null} />
         {similar && similar.length > 0 && <ItemList items={similar} testId="similar" />}
       </section>
