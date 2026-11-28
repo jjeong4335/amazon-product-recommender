@@ -1,15 +1,36 @@
 name: CI
 on: [push, pull_request]
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check --select E,F --ignore E501 recsys serving scripts tests
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: recsys
+          POSTGRES_PASSWORD: recsys
+          POSTGRES_DB: recsys
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U recsys" --health-interval 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://recsys:recsys@localhost:5432/recsys
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: python -m pytest -q
-      - name: Quick evaluation on the real data
-        run: python -m recsys.evaluate --quick
+      - run: pip install -r requirements.txt -r requirements-serving.txt -r requirements-dev.txt
+      # unit tests, the LightGBM ranker, the FastAPI layer and the PostgreSQL integration test
+      - run: python -m pytest -q -rs

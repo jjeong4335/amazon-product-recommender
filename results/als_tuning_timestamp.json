@@ -1,0 +1,90 @@
+[
+  {
+    "factors": 32,
+    "reg": 0.01,
+    "alpha": 10,
+    "reconstruction": 18588010.776070163,
+    "regularization": 8848.988432526148,
+    "total": 18596859.76450269,
+    "valid_ndcg@10": 0.009928419005200792,
+    "valid_recall@10": 0.017143343944462763,
+    "fit_seconds": 57.59
+  },
+  {
+    "factors": 32,
+    "reg": 0.1,
+    "alpha": 10,
+    "reconstruction": 18588116.11576721,
+    "regularization": 69784.0391681492,
+    "total": 18657900.15493536,
+    "valid_ndcg@10": 0.009925193354517782,
+    "valid_recall@10": 0.017121419889389537,
+    "fit_seconds": 42.88
+  },
+  {
+    "factors": 64,
+    "reg": 0.01,
+    "alpha": 10,
+    "reconstruction": 15587114.007502262,
+    "regularization": 14080.529411031262,
+    "total": 15601194.536913292,
+    "valid_ndcg@10": 0.01054873074084203,
+    "valid_recall@10": 0.01755519190629757,
+    "fit_seconds": 62.44
+  },
+  {
+    "factors": 64,
+    "reg": 0.1,
+    "alpha": 10,
+    "reconstruction": 15587168.586131917,
+    "regularization": 106474.40452776429,
+    "total": 15693642.990659682,
+    "valid_ndcg@10": 0.01041614339862518,
+    "valid_recall@10": 0.017355439404519286,
+    "fit_seconds": 65.01
+  },
+  {
+    "factors": 128,
+    "reg": 0.01,
+    "alpha": 10,
+    "reconstruction": 12246305.824362967,
+    "regularization": 21760.43927545164,
+    "total": 12268066.263638418,
+    "valid_ndcg@10": 0.01139692461272506,
+    "valid_recall@10": 0.019435811945187023,
+    "fit_seconds": 156.11
+  },
+  {
+    "factors": 128,
+    "reg": 0.1,
+    "alpha": 10,
+    "reconstruction": 12246354.93767013,
+    "regularization": 156878.00840041088,
+    "total": 12403232.94607054,
+    "valid_ndcg@10": 0.011457371645425363,
+    "valid_recall@10": 0.01955819515261364,
+    "fit_seconds": 154.25
+  },
+  {
+    "factors": 64,
+    "reg": 0.1,
+    "alpha": 40,
+    "reconstruction": 32745702.206439063,
+    "regularization": 805214.4898240252,
+    "total": 33550916.69626309,
+    "valid_ndcg@10": 0.010928731601607513,
+    "valid_recall@10": 0.017926677928944146,
+    "fit_seconds": 64.14
+  },
+  {
+    "factors": 128,
+    "reg": 0.1,
+    "alpha": 40,
+    "reconstruction": 22044916.241043266,
+    "regularization": 920773.4988957192,
+    "total": 22965689.739938986,
+    "valid_ndcg@10": 0.010908711057575302,
+    "valid_recall@10": 0.018642742588973592,
+    "fit_seconds": 153.92
+  }
+]

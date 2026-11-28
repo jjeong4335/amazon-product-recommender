@@ -1,0 +1,31 @@
+{
+  "data": "synthetic (random users, Zipf-distributed items), Amazon Video_Games 5-core size",
+  "users": 94743,
+  "items": 25464,
+  "interactions": 706404,
+  "factors": 64,
+  "iterations": 3,
+  "measured": {
+    "seconds_per_iteration": 7.75,
+    "peak_memory_gb": 0.882
+  },
+  "theoretical_dense_matrix_gb": 19.4,
+  "note": "theoretical_dense_matrix_gb is an estimate of the old dense loss, not a measurement",
+  "run": {
+    "run_at_utc": "2026-11-28T05:14:55+00:00",
+    "seed": 0,
+    "python": "3.14.8",
+    "packages": {
+      "numpy": "2.5.3",
+      "pandas": "3.0.5",
+      "scipy": "1.18.1",
+      "pyarrow": "26.0.1",
+      "lightgbm": "4.7.0",
+      "scikit-learn": "1.9.1"
+    },
+    "cpu": "arm",
+    "cpu_count": 8,
+    "ram_gb": 8.6,
+    "os": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+  }
+}

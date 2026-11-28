@@ -1,46 +1,48 @@
 import numpy as np
+import pandas as pd
 import pytest
 
+from recsys import data_amazon as da
 from recsys.evaluate import score
-from recsys.models import ALS, GenrePopular, ItemKNN, Popular
-from recsys.split import time_split
+from recsys.models import ALS, ItemKNN, Popular
 
-MODELS = [Popular(), GenrePopular(), ItemKNN(neighbors=20, shrink=5), ALS(factors=8, iterations=8)]
+MODELS = [Popular(), ItemKNN(neighbors=20, shrink=5), ALS(factors=8, iterations=8)]
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda m: m.name)
-def test_never_recommends_seen_items(model, synthetic):
-    ratings, movies = synthetic
-    model.fit(ratings, movies)
-    seen = ratings.groupby("userId")["movieId"].agg(set)
+def test_never_recommends_previously_interacted_items(model, synthetic):
+    model.fit(synthetic)
+    seen = synthetic.groupby("userId")["itemId"].agg(set)
     recs = model.recommend(list(seen.index), k=10)
     assert recs and all(len(r) == 10 for r in recs.values())
     assert all(not (set(r) & seen[u]) for u, r in recs.items())
+    assert isinstance(next(iter(recs.values()))[0], str)   # Amazon ids stay strings
 
 
 def test_unknown_user_gets_no_recommendations(synthetic):
-    ratings, movies = synthetic
-    assert Popular().fit(ratings, movies).recommend([99999]) == {}
+    assert Popular().fit(synthetic).recommend(["nobody"]) == {}
+
+
+def test_repeat_reviews_count_once(synthetic):
+    dup = synthetic.iloc[[0]].copy()
+    m = Popular().fit(pd.concat([synthetic, dup], ignore_index=True))
+    assert m.seen.max() == 1
 
 
 @pytest.mark.parametrize("model", MODELS[1:], ids=lambda m: m.name)
-def test_personalised_models_beat_popularity(model, synthetic):
+def test_personalised_models_beat_popularity(model, parts):
     """On data with two planted taste groups, personalisation must help."""
-    ratings, movies = synthetic
-    s = time_split(ratings, val_frac=0.0, test_frac=0.2)
-    pop = score(Popular().fit(s.train, movies), s.train, s.test, ratings["movieId"].nunique())
-    ours = score(model.fit(s.train, movies), s.train, s.test, ratings["movieId"].nunique())
-    assert ours["ndcg@10"] > pop["ndcg@10"] + 0.05, (ours["ndcg@10"], pop["ndcg@10"])
+    p = da.drop_cold(parts)
+    pop = score(Popular().fit(p["train"]), p["train"], p["valid"], n_boot=50)["summary"]
+    ours = score(model.fit(p["train"]), p["train"], p["valid"], n_boot=50)["summary"]
+    assert ours["ndcg@10"]["mean"] > pop["ndcg@10"]["mean"] + 0.05
 
 
 def test_als_loss_never_increases(synthetic):
-    ratings, movies = synthetic
-    loss = ALS(factors=8, iterations=10).fit(ratings, movies).loss_history
+    loss = ALS(factors=8, iterations=10).fit(synthetic).loss_history
     assert all(b <= a * (1 + 1e-9) for a, b in zip(loss, loss[1:])), loss
 
 
 def test_item_knn_keeps_only_top_neighbours(synthetic):
-    ratings, movies = synthetic
-    m = ItemKNN(neighbors=5).fit(ratings, movies)
-    per_row = np.diff(m.sim.indptr)
-    assert per_row.max() <= 5 and m.sim.diagonal().sum() == 0
+    m = ItemKNN(neighbors=5).fit(synthetic)
+    assert np.diff(m.sim.indptr).max() <= 5 and m.sim.diagonal().sum() == 0

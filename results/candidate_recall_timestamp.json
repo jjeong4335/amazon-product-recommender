@@ -1,0 +1,67 @@
+{
+  "split": "timestamp",
+  "part": "valid",
+  "users": 11403,
+  "candidate_models": {
+    "popular": {},
+    "recent_popular": {
+      "days": 180
+    },
+    "item_knn": {
+      "neighbors": 400,
+      "shrink": 10
+    },
+    "als": {
+      "factors": 128,
+      "reg": 0.1,
+      "alpha": 10
+    },
+    "ranker": {
+      "num_leaves": 15,
+      "min_child_samples": 50
+    }
+  },
+  "strategies": {
+    "als top 100": {
+      "recall": 0.08841500743187027,
+      "avg_candidates": 100.0
+    },
+    "item_knn top 100": {
+      "recall": 0.059197010275948335,
+      "avg_candidates": 100.0
+    },
+    "recent_popular top 100": {
+      "recall": 0.15894527542080478,
+      "avg_candidates": 100.0
+    },
+    "RRF(als, item_knn) cut to 100 (old ranker)": {
+      "recall": 0.08311367226670137,
+      "avg_candidates": 100.0
+    },
+    "RRF(als, item_knn, recent) cut to 100": {
+      "recall": 0.13314322962375902,
+      "avg_candidates": 100.0
+    },
+    "union of top 100 from all three (new ranker)": {
+      "recall": 0.2316618565092475,
+      "avg_candidates": 263.24800491098836
+    }
+  },
+  "run": {
+    "run_at_utc": "2026-11-28T05:18:11+00:00",
+    "seed": 0,
+    "python": "3.13.18",
+    "packages": {
+      "numpy": "2.5.3",
+      "pandas": "3.0.5",
+      "scipy": "1.18.1",
+      "pyarrow": null,
+      "lightgbm": null,
+      "scikit-learn": "1.9.1"
+    },
+    "cpu": "x86_64",
+    "cpu_count": 2,
+    "ram_gb": 8.4,
+    "os": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39"
+  }
+}
