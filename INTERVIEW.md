@@ -59,7 +59,11 @@ A. Video games are release-driven. On the time split, users review what just cam
 > 메모: 도메인 특성(신작 위주)으로 설명해요.
 
 **Q (applied). How did that change your design?**
-A. I measured the ranker's ceiling. The first version's candidates (RRF of ALS + ItemKNN cut to 100) contained only 8.3% of valid answers, and 87% of training users had no positive candidate. The union of the top 100 from ALS, ItemKNN and RecentPopular reaches 23.2% (`results/candidate_recall_timestamp.json`). RRF-then-cut had diluted the strongest source. The ranker now ranks the union with recency features.
+A. I measured the ranker's ceiling. The first version's candidates (RRF of ALS + ItemKNN cut to 100) contained only 8.3% of valid answers, and 87% of training users had no positive candidate. The union of the top 100 from ALS, ItemKNN and RecentPopular reaches 23.2% (`results/candidate_recall_timestamp.json`). RRF-then-cut had diluted the strongest source. The ranker now ranks the union with recency features, which took it from 0.0139 to 0.0210 NDCG@10 on test: level with the recency list (paired difference +0.0006 [−0.0015, +0.0025], not significant) but covering 5.94% of the catalogue in its top 10s instead of 0.07%.
+> 메모: "최근 인기와 동률, 대신 개인화" — 이기지 못한 걸 솔직하게 말하는 게 더 강해요.
+
+**Q (applied). If the ranker only ties a popularity list, why ship it?**
+A. Same accuracy, but it personalises: one list for everyone means every user sees the same 10 games, which hurts discovery and makes the catalogue's long tail invisible. The ranker also beats ALS by +0.0112 NDCG@10, so it is the best personalised model. I'd A/B test it against the recency list and watch engagement and catalogue coverage, not just NDCG.
 > 메모: 후보 단계 재현율이 랭커 성능의 상한이에요.
 
 **Q (validation). How did you train the LightGBM ranker without leakage?**
