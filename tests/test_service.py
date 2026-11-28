@@ -1,0 +1,67 @@
+"""Serving rules, with an in-memory repository (no database, no web framework)."""
+import pytest
+
+from serving.service import MAX_K, NotFound, NotReady, Service
+
+
+class FakeRepo:
+    def __init__(self, version="v1", db_up=True):
+        self.version, self.db_up = version, db_up
+        self.recs = {"u1": [{"rank": r, "item_id": f"i{r}"} for r in range(1, 31)]}
+        self.fb = [{"rank": r, "item_id": f"hot{r}"} for r in range(1, 101)]
+        self.nb = {"i1": [{"rank": 1, "item_id": "i2"}]}
+
+    def active_version(self):
+        return self.version
+
+    def recommendations(self, version, user_id, k):
+        return self.recs.get(user_id, [])[:k]
+
+    def fallback(self, version, k):
+        return self.fb[:k]
+
+    def neighbors(self, version, item_id, k):
+        return self.nb.get(item_id) if item_id in self.nb else None
+
+    def search(self, q, k):
+        return [{"item_id": "i1", "title": q}][:k]
+
+    def ping(self):
+        return self.db_up
+
+
+def test_known_user_gets_personalized_list_with_version():
+    r = Service(FakeRepo()).recommend("u1", 5)
+    assert r["source"] == "personalized" and r["model_version"] == "v1"
+    assert [x["item_id"] for x in r["items"]] == ["i1", "i2", "i3", "i4", "i5"]
+
+
+def test_unknown_user_gets_labelled_cold_start_fallback():
+    r = Service(FakeRepo()).recommend("never-seen", 3)
+    assert r["source"] == "fallback_cold_start" and r["items"][0]["item_id"] == "hot1"
+
+
+@pytest.mark.parametrize("k", [0, MAX_K + 1, -5])
+def test_k_out_of_range_is_rejected(k):
+    with pytest.raises(ValueError):
+        Service(FakeRepo()).recommend("u1", k)
+
+
+def test_no_active_version_means_not_ready():
+    with pytest.raises(NotReady):
+        Service(FakeRepo(version=None)).recommend("u1")
+
+
+def test_unknown_item_is_not_found_and_empty_query_is_rejected():
+    svc = Service(FakeRepo())
+    with pytest.raises(NotFound):
+        svc.similar("nope")
+    with pytest.raises(ValueError):
+        svc.search("   ")
+    with pytest.raises(ValueError):
+        svc.search("x" * 201)
+
+
+def test_health_reports_degraded_when_db_down():
+    assert Service(FakeRepo(db_up=False)).health() == {"status": "degraded", "database": False, "model_version": None}
+    assert Service(FakeRepo()).health()["status"] == "ok"

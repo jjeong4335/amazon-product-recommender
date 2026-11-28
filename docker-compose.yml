@@ -1,0 +1,29 @@
+# Local serving stack: PostgreSQL + API.
+#   docker compose up -d --build
+#   DATABASE_URL=postgresql://recsys:recsys@localhost:5432/recsys python scripts/export_serving.py --model als
+#   curl localhost:8000/health
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: recsys
+      POSTGRES_PASSWORD: recsys
+      POSTGRES_DB: recsys
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "recsys"]
+      interval: 3s
+      retries: 20
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://recsys:recsys@db:5432/recsys
+    ports: ["8000:8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  pgdata:

@@ -1,0 +1,51 @@
+-- Serving database for amazon-recsys (PostgreSQL 16).
+-- Recommendations are precomputed offline (scripts/export_serving.py) and the API
+-- only reads them, so a request is a single indexed lookup.
+
+CREATE TABLE IF NOT EXISTS model_versions (
+    version      TEXT PRIMARY KEY,                 -- e.g. v3
+    model        TEXT NOT NULL,                    -- als, recent_popular, ranker, ...
+    params       JSONB NOT NULL DEFAULT '{}',
+    metrics      JSONB NOT NULL DEFAULT '{}',      -- test metrics copied from results/eval_*.json
+    trained_on   TEXT NOT NULL,                    -- e.g. "timestamp split, train+valid"
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    is_active    BOOLEAN NOT NULL DEFAULT FALSE
+);
+-- at most one active version
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_version ON model_versions (is_active) WHERE is_active;
+
+CREATE TABLE IF NOT EXISTS items (
+    item_id        TEXT PRIMARY KEY,               -- Amazon parent_asin
+    title          TEXT NOT NULL DEFAULT '',
+    main_category  TEXT,
+    platform       TEXT,                           -- second-level category, e.g. "PlayStation 4"
+    price          NUMERIC(10, 2),
+    search         TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', coalesce(title, ''))) STORED
+);
+CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (search);
+
+CREATE TABLE IF NOT EXISTS recommendations (
+    model_version  TEXT NOT NULL REFERENCES model_versions (version) ON DELETE CASCADE,
+    user_id        TEXT NOT NULL,
+    rank           SMALLINT NOT NULL CHECK (rank >= 1),
+    item_id        TEXT NOT NULL REFERENCES items (item_id),
+    score          REAL,
+    PRIMARY KEY (model_version, user_id, rank)      -- the lookup the API does
+);
+
+CREATE TABLE IF NOT EXISTS item_neighbors (
+    model_version  TEXT NOT NULL REFERENCES model_versions (version) ON DELETE CASCADE,
+    item_id        TEXT NOT NULL REFERENCES items (item_id),
+    rank           SMALLINT NOT NULL CHECK (rank >= 1),
+    neighbor_id    TEXT NOT NULL REFERENCES items (item_id),
+    score          REAL,
+    PRIMARY KEY (model_version, item_id, rank)
+);
+
+-- fallback list for users the model has never seen (cold start)
+CREATE TABLE IF NOT EXISTS fallback (
+    model_version  TEXT NOT NULL REFERENCES model_versions (version) ON DELETE CASCADE,
+    rank           SMALLINT NOT NULL CHECK (rank >= 1),
+    item_id        TEXT NOT NULL REFERENCES items (item_id),
+    PRIMARY KEY (model_version, rank)
+);
