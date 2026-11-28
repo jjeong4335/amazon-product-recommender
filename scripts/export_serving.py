@@ -71,8 +71,10 @@ def build_tables(all_df: pd.DataFrame, meta: pd.DataFrame | None, model_name: st
         items["main_category"] = items["item_id"].map(m["main_category"])
         items["platform"] = items["item_id"].map(cats)
         items["price"] = items["item_id"].map(m["price"])
+        items["image_url"] = items["item_id"].map(m["image_url"]) if "image_url" in m else None
     else:
         items["title"], items["main_category"], items["platform"], items["price"] = "", None, None, None
+        items["image_url"] = None
     return items, rec_rows, neighbors, fallback
 
 
@@ -85,12 +87,12 @@ def load(conn, items, recs, neighbors, fallback, model: str, params: dict, metri
     version = version or f"v{n + 1}"
     cur.execute("CREATE TEMP TABLE items_new (LIKE items INCLUDING DEFAULTS) ON COMMIT DROP")
     cur.execute("ALTER TABLE items_new DROP COLUMN search")
-    copy_rows(cur, "items_new", ["item_id", "title", "main_category", "platform", "price"], items)
-    cur.execute("""INSERT INTO items (item_id, title, main_category, platform, price)
-                   SELECT item_id, title, main_category, platform, price FROM items_new
+    copy_rows(cur, "items_new", ["item_id", "title", "main_category", "platform", "price", "image_url"], items)
+    cur.execute("""INSERT INTO items (item_id, title, main_category, platform, price, image_url)
+                   SELECT item_id, title, main_category, platform, price, image_url FROM items_new
                    ON CONFLICT (item_id) DO UPDATE SET title = EXCLUDED.title,
                        main_category = EXCLUDED.main_category, platform = EXCLUDED.platform,
-                       price = EXCLUDED.price""")
+                       price = EXCLUDED.price, image_url = EXCLUDED.image_url""")
     cur.execute("""INSERT INTO model_versions (version, model, params, metrics, trained_on)
                    VALUES (%s, %s, %s, %s, %s)""",
                 (version, model, json.dumps(params), json.dumps(metrics),

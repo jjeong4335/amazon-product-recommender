@@ -84,6 +84,7 @@ def test_wishlist_against_postgres(loaded_db):
             total[row["neighbor_id"]] = total.get(row["neighbor_id"], 0) + row["score"]
     expected = [i for i, _ in sorted(total.items(), key=lambda x: (-x[1], x[0]))][:10]
     assert got[:len(expected)] == expected
+    assert all(x["because"]["item_id"] in picked for x in r["items"][:len(expected)])
     svc.remove_from_wishlist(uid, picked[0])
     assert [x["item_id"] for x in svc.wishlist(uid)["items"]] == [picked[1]]
 

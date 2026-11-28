@@ -107,3 +107,10 @@ def test_quality_report_flags_size_and_time_order(tmp_path, monkeypatch):
     assert rep["metadata"]["items_without_metadata"] == 2  # i3, i9
     md = dq.to_markdown(rep)
     assert "WARNING" in md and "Cold start" in md
+
+
+def test_main_image_prefers_main_variant_and_https():
+    assert da.main_image([{"variant": "PT01", "large": "https://x/a.jpg"},
+                          {"variant": "MAIN", "large": "https://x/main.jpg"}]) == "https://x/main.jpg"
+    assert da.main_image([{"variant": "MAIN", "large": None, "hi_res": "https://x/hi.jpg"}]) == "https://x/hi.jpg"
+    assert da.main_image(None) is None and da.main_image([{"large": "http://insecure"}]) is None

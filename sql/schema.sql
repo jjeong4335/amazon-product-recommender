@@ -22,8 +22,10 @@ CREATE TABLE IF NOT EXISTS items (
     main_category  TEXT,
     platform       TEXT,                           -- second-level category, e.g. "PlayStation 4"
     price          NUMERIC(10, 2),
+    image_url      TEXT,                           -- main product image on Amazon's CDN
     search         TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', coalesce(title, ''))) STORED
 );
+ALTER TABLE items ADD COLUMN IF NOT EXISTS image_url TEXT;   -- databases created before the column existed
 CREATE INDEX IF NOT EXISTS items_search_idx ON items USING GIN (search);
 
 CREATE TABLE IF NOT EXISTS recommendations (

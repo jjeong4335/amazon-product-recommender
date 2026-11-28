@@ -195,15 +195,19 @@ class Service:
         An empty wishlist gets the fallback list alone."""
         k = check_k(k)
         v = self._version()
-        picked = {x["item_id"] for x in self.repo.wishlist(user_id)}
-        items = self.repo.wishlist_scores(v, user_id, k) if picked else []
+        saved = {x["item_id"]: x for x in self.repo.wishlist(user_id)}
+        picked = set(saved)
+        items = []
+        for x in (self.repo.wishlist_scores(v, user_id, k) if picked else []):
+            b = x.pop("because_id", None)
+            items.append({**x, "because": {"item_id": b, "title": saved.get(b, {}).get("title")} if b else None})
         n_scored = len(items)
         seen = picked | {x["item_id"] for x in items}
         for x in self.repo.fallback(v, k + len(seen)):
             if len(items) >= k:
                 break
             if x["item_id"] not in seen:
-                items.append({**x, "score": None})
+                items.append({**x, "score": None, "because": None})
                 seen.add(x["item_id"])
         items = [{**x, "rank": r} for r, x in enumerate(items, 1)]
         source = ("fallback_cold_start" if n_scored == 0 else

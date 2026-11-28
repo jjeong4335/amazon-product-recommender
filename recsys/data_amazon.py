@@ -96,6 +96,17 @@ def _as_price(x) -> float | None:
         return None
 
 
+def main_image(images) -> str | None:
+    """URL of the product's main image (Amazon CDN), or None."""
+    if not isinstance(images, list):
+        return None
+    for im in sorted(images, key=lambda im: im.get("variant") != "MAIN"):
+        url = im.get("large") or im.get("hi_res")
+        if isinstance(url, str) and url.startswith("https://"):
+            return url
+    return None
+
+
 def load_meta(category: str = CATEGORY, root: Path = ROOT, items: set | None = None) -> pd.DataFrame:
     """Item metadata, one row per itemId. average_rating / rating_number are deliberately
     NOT loaded: they were collected in 2023 and include reviews from the test period."""
@@ -105,8 +116,8 @@ def load_meta(category: str = CATEGORY, root: Path = ROOT, items: set | None = N
             rec = json.loads(line)
             if items is not None and rec.get("parent_asin") not in items:
                 continue
-            rows.append({k: rec.get(k) for k in META_COLS})
-    meta = pd.DataFrame(rows, columns=META_COLS).rename(columns={"parent_asin": "itemId"})
+            rows.append({**{k: rec.get(k) for k in META_COLS}, "image_url": main_image(rec.get("images"))})
+    meta = pd.DataFrame(rows, columns=META_COLS + ["image_url"]).rename(columns={"parent_asin": "itemId"})
     meta["title"] = meta["title"].map(_as_text)
     meta["description"] = meta["description"].map(_as_text)
     meta["categories"] = meta["categories"].map(lambda c: c if isinstance(c, list) else [])

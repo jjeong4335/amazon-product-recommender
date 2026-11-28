@@ -23,14 +23,14 @@ class PostgresRepository:
 
     def recommendations(self, version, user_id, k):
         return self._all(
-            """SELECT r.rank, r.item_id, i.title, i.platform, r.score
+            """SELECT r.rank, r.item_id, i.title, i.platform, i.image_url, r.score
                FROM recommendations r JOIN items i USING (item_id)
                WHERE r.model_version = %s AND r.user_id = %s AND r.rank <= %s
                ORDER BY r.rank""", (version, user_id, k))
 
     def fallback(self, version, k):
         return self._all(
-            """SELECT f.rank, f.item_id, i.title, i.platform
+            """SELECT f.rank, f.item_id, i.title, i.platform, i.image_url
                FROM fallback f JOIN items i USING (item_id)
                WHERE f.model_version = %s AND f.rank <= %s ORDER BY f.rank""", (version, k))
 
@@ -39,7 +39,7 @@ class PostgresRepository:
         if not known:
             return None
         return self._all(
-            """SELECT n.rank, n.neighbor_id AS item_id, i.title, i.platform, n.score
+            """SELECT n.rank, n.neighbor_id AS item_id, i.title, i.platform, i.image_url, n.score
                FROM item_neighbors n JOIN items i ON i.item_id = n.neighbor_id
                WHERE n.model_version = %s AND n.item_id = %s AND n.rank <= %s
                ORDER BY n.rank""", (version, item_id, k))
@@ -51,7 +51,7 @@ class PostgresRepository:
         q = ("replace(plainto_tsquery('english', %s)::text, '&', '|')::tsquery" if any_term
              else "websearch_to_tsquery('english', %s)")
         return self._all(
-            f"""SELECT item_id, title, platform, ts_rank(search, t.q) AS score
+            f"""SELECT item_id, title, platform, image_url, ts_rank(search, t.q) AS score
                 FROM items, (SELECT {q} AS q) t
                 WHERE search @@ t.q ORDER BY score DESC, item_id LIMIT %s""", (query, k))
 
@@ -63,7 +63,7 @@ class PostgresRepository:
             if exact:
                 conn.execute("SET LOCAL enable_indexscan = off")
             return conn.execute(
-                """SELECT e.item_id, i.title, i.platform, 1 - (e.embedding <=> %s::vector) AS score
+                """SELECT e.item_id, i.title, i.platform, i.image_url, 1 - (e.embedding <=> %s::vector) AS score
                    FROM item_embeddings e JOIN items i USING (item_id)
                    ORDER BY e.embedding <=> %s::vector LIMIT %s""",
                 (to_pgvector(vector), to_pgvector(vector), k)).fetchall()
@@ -87,7 +87,7 @@ class PostgresRepository:
         return rows[0] if rows else None
 
     def item(self, item_id):
-        rows = self._all("""SELECT item_id, title, main_category, platform, price::float8 AS price
+        rows = self._all("""SELECT item_id, title, main_category, platform, price::float8 AS price, image_url
                             FROM items WHERE item_id = %s""", (item_id,))
         return rows[0] if rows else None
 
@@ -96,7 +96,7 @@ class PostgresRepository:
 
     def wishlist(self, user_id):
         return self._all(
-            """SELECT w.item_id, i.title, i.platform, w.added_at
+            """SELECT w.item_id, i.title, i.platform, i.image_url, w.added_at
                FROM wishlist w JOIN items i USING (item_id)
                WHERE w.user_id = %s ORDER BY w.added_at DESC, w.item_id""", (user_id,))
 
@@ -111,14 +111,16 @@ class PostgresRepository:
         # one aggregation over the stored neighbour lists (top 20 per item):
         # score(item) = sum of similarities to the wishlist items, wishlist itself excluded
         return self._all(
-            """SELECT n.neighbor_id AS item_id, i.title, i.platform, SUM(n.score::float8) AS score
+            """SELECT n.neighbor_id AS item_id, i.title, i.platform, i.image_url, SUM(n.score::float8) AS score,
+                      -- the saved item that contributes most, shown as "because you saved ..."
+                      (array_agg(w.item_id ORDER BY n.score DESC, w.item_id))[1] AS because_id
                FROM wishlist w
                JOIN item_neighbors n ON n.model_version = %s AND n.item_id = w.item_id
                JOIN items i ON i.item_id = n.neighbor_id
                WHERE w.user_id = %s
                  AND NOT EXISTS (SELECT 1 FROM wishlist x WHERE x.user_id = w.user_id
                                  AND x.item_id = n.neighbor_id)
-               GROUP BY n.neighbor_id, i.title, i.platform
+               GROUP BY n.neighbor_id, i.title, i.platform, i.image_url
                ORDER BY score DESC, item_id LIMIT %s""", (version, user_id, k))
 
     def ping(self) -> bool:

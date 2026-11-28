@@ -6,8 +6,10 @@ export type Item = {
   platform?: string | null;
   main_category?: string | null;
   price?: number | null;
+  image_url?: string | null;
   score?: number | null;
   rank?: number;
+  because?: { item_id: string; title?: string | null } | null;
 };
 
 export type SearchMode = "semantic" | "keyword" | "hybrid";

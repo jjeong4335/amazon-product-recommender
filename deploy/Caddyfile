@@ -1,0 +1,6 @@
+# HTTPS with an automatic Let's Encrypt certificate for SITE_ADDRESS
+# (e.g. 3-91-12-34.sslip.io, which resolves to 3.91.12.34, so no domain is needed).
+{$SITE_ADDRESS} {
+	encode gzip
+	reverse_proxy web:3000
+}

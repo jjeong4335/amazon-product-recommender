@@ -60,7 +60,7 @@ export default function WishlistPage() {
           </p>
         )}
         {recs && <ItemList items={recs.items} testId="recs" />}
-        <p className="muted small"><Link href="/">Back to search</Link></p>
+        <p className="muted small"><Link href="/search">Back to search</Link></p>
       </section>
     </>
   );

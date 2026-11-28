@@ -41,7 +41,7 @@ export default function LoginPage() {
                  minLength={creating ? 8 : undefined} maxLength={128}
                  autoComplete={creating ? "new-password" : "current-password"} data-testid="password" />
         </label>
-        {creating && <p className="muted small">At least 8 characters.</p>}
+        {creating && <p className="muted small">At least 8 characters. This is a demo: don&apos;t reuse a real password.</p>}
         {error && <p className="error" role="alert" data-testid="auth-error">{error}</p>}
         <button type="submit" disabled={busy} data-testid="auth-submit">
           {creating ? "Create account" : "Sign in"}

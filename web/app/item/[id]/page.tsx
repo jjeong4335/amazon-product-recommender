@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ItemList, Status } from "@/components/ItemList";
+import { Cover, ItemList, Status } from "@/components/ItemList";
 import { api, ApiError, type Item } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -52,10 +52,12 @@ export default function ItemPage() {
   return (
     <>
       <section className="detail">
-        <p className="crumbs"><Link href="/">Search</Link> / {item.platform ?? item.main_category ?? "Product"}</p>
+        <Cover item={item} size="hero" />
+        <div className="detail-text">
+        <p className="crumbs"><Link href="/search">Search</Link> / {item.platform ?? item.main_category ?? "Product"}</p>
         <h1 data-testid="item-title">{item.title || "Untitled product"}</h1>
         <p className="muted">
-          {[item.platform, item.price != null ? `$${item.price.toFixed(2)}` : null].filter(Boolean).join(" · ")}
+          {[item.platform, item.price != null ? `$${item.price.toFixed(2)}` : null].filter(Boolean).join(", ")}
         </p>
         {signedIn ? (
           <button onClick={toggle} disabled={busy || saved === null} className={saved ? "secondary" : ""}
@@ -66,6 +68,7 @@ export default function ItemPage() {
           ready && <Link href={`/login?next=${encodeURIComponent(`/item/${encodeURIComponent(id)}`)}`} className="button">Sign in to save</Link>
         )}
         {error && <Status error={error} />}
+        </div>
       </section>
       <section>
         <h2>People who reviewed this also reviewed</h2>

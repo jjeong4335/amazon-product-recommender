@@ -9,14 +9,22 @@ async function search(page: Page, q: string, mode: "semantic" | "keyword" | "hyb
   await page.getByTestId("search-submit").click();
 }
 
-test("visitors see trending games", async ({ page }) => {
+test("the landing page shows the measured results and leads to the demo", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("popularity list");
+  await expect(page.getByTestId("leaderboard").locator("li")).toHaveCount(5);
+  await page.getByTestId("cta-demo").click();
+  await expect(page).toHaveURL(/\/search$/);
+});
+
+test("visitors see trending games", async ({ page }) => {
+  await page.goto("/search");
   await expect(page.getByTestId("recs-heading")).toHaveText("Trending now");
   await expect(page.getByTestId("recs").getByTestId("item-card")).toHaveCount(10);
 });
 
 test("search by meaning finds what exact words miss, and opens a product", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/search");
   await search(page, "fast cars", "keyword");               // no title contains these words
   await expect(page.getByTestId("empty")).toBeVisible();
 
@@ -52,7 +60,9 @@ test("sign up, save a game, get recommendations from the wishlist", async ({ pag
   await expect(page.getByTestId("wishlist")).toContainText("Sky Ruins Adventure Quest");
   await expect(page.getByTestId("recs-heading")).toHaveText(/Based on your wishlist/);
   // neighbours of an adventure game are the other adventure games
-  await expect(page.getByTestId("recs").getByTestId("item-card").first()).toContainText("Adventure Quest");
+  const firstRec = page.getByTestId("recs").getByTestId("item-card").first();
+  await expect(firstRec).toContainText("Adventure Quest");
+  await expect(firstRec.getByTestId("because")).toHaveText("Because you saved Sky Ruins Adventure Quest");
 
   await page.getByTestId("wishlist-remove").click();
   await expect(page.getByTestId("empty")).toBeVisible();
