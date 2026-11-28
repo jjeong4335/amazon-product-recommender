@@ -18,7 +18,9 @@ flowchart LR
   D --> E
   C --> F[export_serving.py<br/>precompute top-k, neighbours,<br/>cold-start fallback]
   F --> G[(PostgreSQL)]
-  G --> H[FastAPI<br/>/recommend /similar /search /health]
+  G --> H[FastAPI<br/>/recommend /similar /search<br/>/auth /me/wishlist /me/recommendations]
+  G --- V[(pgvector<br/>title embeddings, HNSW)]
+  H --> W[Next.js + TypeScript<br/>search, product pages, wishlist]
 ```
 
 ## Results (test, scored once per model; mean [95% bootstrap CI])
@@ -87,6 +89,53 @@ python scripts/latency.py --requests 1000                      # p50 / p95 -> re
 - Latency (`results/latency.json`): over 1,000 requests to `/recommend` after 50 warm-up requests, 10% of them unknown users, one at a time against the local docker compose stack on an 8-core / 8.6 GB laptop: **p50 2.17 ms, p95 2.88 ms, p99 3.54 ms**. This includes HTTP, FastAPI and one PostgreSQL lookup, not network distance.
 - Loaded version v1 (recent_popular): 1,895,240 precomputed recommendations, 512,230 item neighbours, 25,612 items.
 
+## Web app
+
+`web/` is a Next.js + TypeScript app.
+- **Home:** the measured results from [`results/`](results/). Every figure comes from `web/lib/results.json`, which `scripts/export_web_results.py` generates, and a test fails if the two disagree.
+- **Search:** searches by meaning (semantic search) and shows product images.
+- **Trending:** split into games and consoles & accessories.
+- **Product pages:** the listing's description, features, release date, ESRB rating and publisher, review numbers from this dataset, and Amazon's star rating. The star rating is a 2023 snapshot, shown for display only and never given to the models, because it includes the evaluation period.
+- **Accounts:** sign-in and a wishlist whose recommendations say which saved game they come from.
+
+The browser only talks to the web app. `/api/*` is proxied to FastAPI, so the API needs no CORS rules.
+
+```bash
+docker compose up -d --build                     # db + api + web
+DATABASE_URL=postgresql://recsys:recsys@localhost:5432/recsys python scripts/update_items.py   # images, kinds, details
+open http://localhost:3000
+```
+
+**End-to-end tests:** Playwright drives the production build against a live API and PostgreSQL in CI, seeded with a small invented catalogue (`scripts/seed_demo.py`). They cover the landing page, trending by product group, search by meaning vs exact words, product details, sign-up → wishlist → recommendations with reasons, and a wrong password.
+
+## Search: keyword vs semantic
+
+Titles are embedded with BAAI/bge-small-en-v1.5 (fastembed/ONNX) into pgvector with an HNSW index (`scripts/embed_items.py`). Both indexes see **only the title**, and the queries come from other metadata fields (`scripts/search_eval.py` → [`results/search.md`](results/search.md)):
+
+| query set | keyword (full-text) | semantic | hybrid (RRF) |
+|---|---|---|---|
+| category, 125 queries like "xbox one headsets": precision@10 | 0.107 [0.074, 0.145], 20 with no result | **0.348 [0.298, 0.397]** | 0.276 [0.234, 0.320] |
+| describe, 1,000 queries from descriptions with the title's words removed: hit@10 | 0.000, 990 with no result | **0.027** | 0.017 |
+
+- **Semantic vs keyword:** semantic − keyword on category queries is +0.241 [+0.196, +0.288] (same queries).
+- **Hybrid** was worse than semantic alone (-0.072 [-0.105, -0.042]). Its keyword half must let any word match so long queries return something, and that list is weak, so it is not the default.
+- **HNSW** returns 99.2% (category) / 95.1% (describe) of the exact top 10.
+
+## Cold start: recommendations from a wishlist
+
+A new user picks games. `GET /me/recommendations` sums the stored ItemKNN similarities of those games' top-20 neighbours in one SQL aggregation, names the saved game that contributes most, and tops up from the recency list. The same rule is evaluated offline (`scripts/coldstart_eval.py` → [`results/coldstart.md`](results/coldstart.md)):
+- **Users:** test users of the time split who never appear in train or valid.
+- **Wishlist stand-in:** their first reviews in time order.
+- **Target:** the rest of their reviews.
+
+| wishlist size | users | recent_popular NDCG@10 | wishlist ItemKNN NDCG@10 | paired difference |
+|---|---|---|---|---|
+| 1 | 1,062 | 0.0214 | 0.0301 | +0.0087 [+0.0019, +0.0173] |
+| 2 | 890 | 0.0236 | 0.0337 | +0.0101 [+0.0011, +0.0197] |
+| 3 | 773 | 0.0205 | 0.0424 | +0.0220 [+0.0113, +0.0332] |
+
+Passwords use scrypt (stdlib, per-user salt, constant-time compare). Tokens are HS256 JWTs with the secret from `JWT_SECRET` only.
+
 ## Method
 
 - **Official splits** (`timestamp` main, `last_out` comparison). The data are reviews, not a full purchase history.
@@ -106,6 +155,10 @@ bash scripts/download_data.sh
 python -m recsys.data_quality
 python -m recsys.evaluate --split timestamp                  # about 30 min on a laptop
 python -m recsys.evaluate --split last_out
+python scripts/coldstart_eval.py                             # wishlist cold start -> results/coldstart.md
+# search eval runs in the API container, which has the embedding model:
+docker compose run --rm -v "$PWD/scripts:/app/scripts" -v "$PWD/data:/app/data" -v "$PWD/results:/app/results" api python scripts/search_eval.py
+python scripts/export_web_results.py                         # numbers for the landing page
 python -m pytest -q                                          # CI also runs LightGBM, FastAPI and PostgreSQL tests
 cd web && npm install && npm run typecheck                   # web app; e2e: npm run e2e (needs the API with demo data)
 ```
@@ -113,7 +166,7 @@ cd web && npm install && npm run typecheck                   # web app; e2e: npm
 ## Limitations
 
 - Reviews ≠ purchases: an interaction means the user reviewed the item.
-- Cold start: on the time split most test rows involve a new user or item; they are excluded from the CF evaluation and served the recency fallback.
+- Cold start: on the time split most test rows involve a new user or item. They are excluded from the CF evaluation. New users get the recency list until they save games, then wishlist recommendations (evaluated separately above, with first reviews standing in for picks made at sign-up).
 - Popularity bias: RecentPopular's top 10 covers 0.07% of the catalogue.
 - The Video_Games category is mostly hardware in recent reviews: of the 100 products most reviewed in the last 180 days, 83 are accessories, 3 consoles and 5 games. So the strong recency baseline largely predicts which accessories people review next. The site splits its "trending" list into games and hardware (`recsys.data_amazon.item_kind`, from the category path). The evaluated fallback list is unchanged.
 - Search queries are built from the metadata, not taken from real users' search logs. Category labels are noisy (an item can fit a sibling category), so precision@10 understates all methods equally.
