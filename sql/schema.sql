@@ -49,3 +49,18 @@ CREATE TABLE IF NOT EXISTS fallback (
     item_id        TEXT NOT NULL REFERENCES items (item_id),
     PRIMARY KEY (model_version, rank)
 );
+
+-- accounts and wishlists (written by the API; not touched by model reloads)
+CREATE TABLE IF NOT EXISTS users (
+    id             BIGSERIAL PRIMARY KEY,
+    email          TEXT NOT NULL UNIQUE,            -- stored lower-case
+    password_hash  TEXT NOT NULL,                   -- scrypt, see serving/auth.py
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS wishlist (
+    user_id   BIGINT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    item_id   TEXT NOT NULL REFERENCES items (item_id),
+    added_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, item_id)
+);

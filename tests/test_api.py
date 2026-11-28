@@ -32,3 +32,27 @@ def test_not_ready_is_503():
         assert TestClient(app_module.app).get("/recommend/u1").status_code == 503
     finally:
         app_module.app.dependency_overrides.clear()
+
+
+def test_auth_and_wishlist_endpoints():
+    from tests.test_wishlist import AccountRepo, FakeTokens
+    svc = Service(AccountRepo(), FakeTokens())                 # one instance: state kept across requests
+    app_module.app.dependency_overrides[app_module.get_service] = lambda: svc
+    try:
+        c = TestClient(app_module.app)
+        body = {"email": "a@example.com", "password": "password1"}
+        assert c.post("/auth/signup", json=body).status_code == 201
+        assert c.post("/auth/signup", json=body).status_code == 409
+        assert c.post("/auth/login", json={**body, "password": "nope-nope"}).status_code == 401
+        tok = c.post("/auth/login", json=body).json()["access_token"]
+        h = {"Authorization": f"Bearer {tok}"}
+        assert c.get("/me/wishlist").status_code == 401                       # no token
+        assert c.get("/me/wishlist", headers={"Authorization": "Bearer bad"}).status_code == 401
+        assert c.put("/me/wishlist/w1", headers=h).json()["items"] == [{"item_id": "w1"}]
+        assert c.put("/me/wishlist/nope", headers=h).status_code == 404
+        r = c.get("/me/recommendations?k=3", headers=h).json()
+        assert [x["item_id"] for x in r["items"]][:2] == ["a", "b"]
+        assert c.delete("/me/wishlist/w1", headers=h).json()["items"] == []
+        assert c.delete("/me/wishlist/w1", headers=h).status_code == 404
+    finally:
+        app_module.app.dependency_overrides.clear()

@@ -3,8 +3,11 @@
     uvicorn serving.app:app --port 8000
 """
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
 
-from serving.service import MAX_K, NotFound, NotReady, Service
+from serving.auth import Unauthorized
+from serving.service import MAX_K, Conflict, NotFound, NotReady, Service
 
 app = FastAPI(title="amazon-recsys", version="1.0")
 _service: Service | None = None
@@ -13,8 +16,9 @@ _service: Service | None = None
 def get_service() -> Service:
     global _service
     if _service is None:                      # created on first request, not at import
+        from serving.auth import JWTTokens
         from serving.repository import PostgresRepository
-        _service = Service(PostgresRepository())
+        _service = Service(PostgresRepository(), JWTTokens())
     return _service
 
 
@@ -27,6 +31,25 @@ def _call(fn, *args):
         raise HTTPException(status_code=404, detail=str(e))
     except NotReady as e:
         raise HTTPException(status_code=503, detail=str(e))
+    except Conflict as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Unauthorized as e:
+        raise HTTPException(status_code=401, detail=str(e), headers={"WWW-Authenticate": "Bearer"})
+
+
+class Credentials(BaseModel):
+    email: str
+    password: str
+
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+def current_user(cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
+                 svc: Service = Depends(get_service)) -> int:
+    if cred is None:
+        raise HTTPException(status_code=401, detail="missing bearer token", headers={"WWW-Authenticate": "Bearer"})
+    return _call(svc.authenticate, cred.credentials)
 
 
 @app.get("/recommend/{user_id}")
@@ -43,6 +66,37 @@ def similar(item_id: str, k: int = Query(10, ge=1, le=MAX_K), svc: Service = Dep
 def search(q: str = Query(..., min_length=1, max_length=200), k: int = Query(10, ge=1, le=MAX_K),
            svc: Service = Depends(get_service)):
     return _call(svc.search, q, k)
+
+
+@app.post("/auth/signup", status_code=201)
+def signup(body: Credentials, svc: Service = Depends(get_service)):
+    return _call(svc.signup, body.email, body.password)
+
+
+@app.post("/auth/login")
+def login(body: Credentials, svc: Service = Depends(get_service)):
+    return _call(svc.login, body.email, body.password)
+
+
+@app.get("/me/wishlist")
+def get_wishlist(user: int = Depends(current_user), svc: Service = Depends(get_service)):
+    return _call(svc.wishlist, user)
+
+
+@app.put("/me/wishlist/{item_id}")
+def add_to_wishlist(item_id: str, user: int = Depends(current_user), svc: Service = Depends(get_service)):
+    return _call(svc.add_to_wishlist, user, item_id)
+
+
+@app.delete("/me/wishlist/{item_id}")
+def remove_from_wishlist(item_id: str, user: int = Depends(current_user), svc: Service = Depends(get_service)):
+    return _call(svc.remove_from_wishlist, user, item_id)
+
+
+@app.get("/me/recommendations")
+def my_recommendations(k: int = Query(10, ge=1, le=MAX_K), user: int = Depends(current_user),
+                       svc: Service = Depends(get_service)):
+    return _call(svc.wishlist_recommendations, user, k)
 
 
 @app.get("/health")

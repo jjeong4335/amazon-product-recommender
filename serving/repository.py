@@ -51,6 +51,51 @@ class PostgresRepository:
                FROM items, websearch_to_tsquery('english', %s) q
                WHERE search @@ q ORDER BY score DESC, item_id LIMIT %s""", (query, k))
 
+    def _write(self, sql: str, params: tuple):
+        with self.pool.connection() as conn:          # commits on exit
+            cur = conn.execute(sql, params)
+            return cur.fetchone() if cur.description else cur.rowcount
+
+    # ---- accounts and wishlists --------------------------------------------------------
+    def create_user(self, email, password_hash):
+        row = self._write("""INSERT INTO users (email, password_hash) VALUES (%s, %s)
+                             ON CONFLICT (email) DO NOTHING RETURNING id""", (email, password_hash))
+        return row["id"] if row else None
+
+    def user_by_email(self, email):
+        rows = self._all("SELECT id, password_hash FROM users WHERE email = %s", (email,))
+        return rows[0] if rows else None
+
+    def item_exists(self, item_id):
+        return bool(self._all("SELECT 1 FROM items WHERE item_id = %s", (item_id,)))
+
+    def wishlist(self, user_id):
+        return self._all(
+            """SELECT w.item_id, i.title, i.platform, w.added_at
+               FROM wishlist w JOIN items i USING (item_id)
+               WHERE w.user_id = %s ORDER BY w.added_at DESC, w.item_id""", (user_id,))
+
+    def add_to_wishlist(self, user_id, item_id):
+        self._write("""INSERT INTO wishlist (user_id, item_id) VALUES (%s, %s)
+                       ON CONFLICT DO NOTHING""", (user_id, item_id))
+
+    def remove_from_wishlist(self, user_id, item_id):
+        return self._write("DELETE FROM wishlist WHERE user_id = %s AND item_id = %s", (user_id, item_id)) > 0
+
+    def wishlist_scores(self, version, user_id, k):
+        # one aggregation over the stored neighbour lists (top 20 per item):
+        # score(item) = sum of similarities to the wishlist items, wishlist itself excluded
+        return self._all(
+            """SELECT n.neighbor_id AS item_id, i.title, i.platform, SUM(n.score::float8) AS score
+               FROM wishlist w
+               JOIN item_neighbors n ON n.model_version = %s AND n.item_id = w.item_id
+               JOIN items i ON i.item_id = n.neighbor_id
+               WHERE w.user_id = %s
+                 AND NOT EXISTS (SELECT 1 FROM wishlist x WHERE x.user_id = w.user_id
+                                 AND x.item_id = n.neighbor_id)
+               GROUP BY n.neighbor_id, i.title, i.platform
+               ORDER BY score DESC, item_id LIMIT %s""", (version, user_id, k))
+
     def ping(self) -> bool:
         try:
             self._all("SELECT 1", ())
