@@ -75,7 +75,6 @@ export default function SearchPage() {
   const hi = filters.year_max ? +filters.year_max : YEAR_TO;
   const yearLabel = !filters.year_min && !filters.year_max ? "any time"
     : `${filters.year_min || YEAR_FROM} to ${filters.year_max || YEAR_TO}`;
-  const maxYear = Math.max(1, ...(facets?.years ?? []).map((r) => r.n));
   const setYear = (side: "min" | "max", raw: number) => {
     if (!Number.isFinite(raw)) return;
     const v = Math.min(YEAR_TO, Math.max(YEAR_FROM, raw));
@@ -125,7 +124,7 @@ export default function SearchPage() {
         )}
         {open && (
           <div className="filters" id="filter-panel" data-testid="filters">
-            <div>
+            <div className="f-platform">
               <p className="filter-label">Platform</p>
               <div className="pills">
                 {FAMILIES.map(([v, l]) => (
@@ -133,7 +132,7 @@ export default function SearchPage() {
                 ))}
               </div>
             </div>
-            <div>
+            <div className="f-type">
               <p className="filter-label">Type</p>
               <div className="pills">
                 {KINDS.map(([v, l]) => (
@@ -141,7 +140,7 @@ export default function SearchPage() {
                 ))}
               </div>
             </div>
-            <div>
+            <div className="f-age">
               <p className="filter-label">Age rating up to: <strong>{filters.rated_max || "any"}</strong></p>
               <div className="seg" role="radiogroup" aria-label="Age rating up to" data-testid="filter-age">
                 {AGE_SEGMENTS.map(([v, l]) => {
@@ -155,14 +154,8 @@ export default function SearchPage() {
                 })}
               </div>
             </div>
-            <div className="range">
+            <div className="range f-year">
               <span className="filter-label">Released: <strong>{yearLabel}</strong></span>
-              <div className="hist" aria-hidden>
-                {Array.from({ length: YEAR_TO - YEAR_FROM + 1 }, (_, i) => YEAR_FROM + i).map((y) => {
-                  const n = facets?.years?.find((r) => r.year === y)?.n ?? 0;
-                  return <i key={y} className={y >= lo && y <= hi ? "in" : ""} style={{ height: `${(n / maxYear) * 100}%` }} />;
-                })}
-              </div>
               <div className="dual" data-testid="filter-year"
                    style={{ ["--lo" as string]: `${((lo - YEAR_FROM) / (YEAR_TO - YEAR_FROM)) * 100}%`,
                             ["--hi" as string]: `${((hi - YEAR_FROM) / (YEAR_TO - YEAR_FROM)) * 100}%` }}>
@@ -171,14 +164,9 @@ export default function SearchPage() {
                 <input type="range" min={YEAR_FROM} max={YEAR_TO} step={1} aria-label="Released to" value={hi}
                        data-testid="filter-year-max" onChange={(e) => setYear("max", +e.target.value)} />
               </div>
-              <div className="years">
-                <label>From <input type="number" min={YEAR_FROM} max={YEAR_TO} value={lo}
-                                   onChange={(e) => setYear("min", +e.target.value)} /></label>
-                <label>To <input type="number" min={YEAR_FROM} max={YEAR_TO} value={hi}
-                                 onChange={(e) => setYear("max", +e.target.value)} /></label>
-              </div>
+              <div className="ticks"><span>{YEAR_FROM}</span><span>{YEAR_TO}</span></div>
             </div>
-            <div>
+            <div className="f-rating">
               <p className="filter-label">Rating</p>
               <div className="pills">
                 {[["", "Any"], ["4", "★ 4+"], ["4.5", "★ 4.5+"]].map(([v, l]) => (

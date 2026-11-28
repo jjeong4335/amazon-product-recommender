@@ -213,4 +213,17 @@ ul.bars .bar-row { grid-template-columns: minmax(180px, 1.1fr) 2fr 9ch; }
 .years label { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--muted);
   border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
 .years input { flex: 1; min-width: 0; border: 0; padding: 2px 0; font: inherit; font-size: 0.9rem; color: var(--ink); background: transparent; }
-.ticks { display: none; }
+
+/* panel layout: Platform spans two rows so Type and Rating sit beside it, no empty gap */
+.filters { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+  grid-template-areas: "platform type" "platform rating" "age year"; }
+.f-platform { grid-area: platform; } .f-type { grid-area: type; } .f-rating { grid-area: rating; }
+.f-age { grid-area: age; } .f-year { grid-area: year; }
+@media (max-width: 640px) { .filters { grid-template-columns: 1fr; grid-template-areas: "platform" "type" "rating" "age" "year"; } }
+/* released: hairline range with thin tick handles */
+.dual::before { height: 2px; top: 12px; }
+.dual::after { height: 2px; top: 12px; border-radius: 1px; }
+.range .dual input[type="range"]::-webkit-slider-thumb { width: 3px; height: 16px; border-radius: 1px; background: #3446c7;
+  border: 0; box-shadow: none; }
+.range .dual input[type="range"]::-moz-range-thumb { width: 3px; height: 16px; border-radius: 1px; background: #3446c7;
+  border: 0; box-shadow: none; }
