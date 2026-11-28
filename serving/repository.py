@@ -51,9 +51,9 @@ class PostgresRepository:
         q = ("replace(plainto_tsquery('english', %s)::text, '&', '|')::tsquery" if any_term
              else "websearch_to_tsquery('english', %s)")
         return self._all(
-            f"""SELECT item_id, title, platform, ts_rank(search, q) AS score
-                FROM items, {q} q
-                WHERE search @@ q ORDER BY score DESC, item_id LIMIT %s""", (query, k))
+            f"""SELECT item_id, title, platform, ts_rank(search, t.q) AS score
+                FROM items, (SELECT {q} AS q) t
+                WHERE search @@ t.q ORDER BY score DESC, item_id LIMIT %s""", (query, k))
 
     def semantic_search(self, vector, k, exact=False):
         # cosine distance on pgvector; HNSW index unless exact (sequential scan, for measuring ANN recall)
