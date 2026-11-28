@@ -1,0 +1,1 @@
+torch>=2.6  # SASRec. On macOS install from conda-forge with LightGBM: conda install -c conda-forge pytorch llvm-openmp
