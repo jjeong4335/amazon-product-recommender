@@ -1,0 +1,77 @@
+{
+  "device": "cpu",
+  "synthetic": false,
+  "params": {
+    "dim": 128,
+    "layers": 2,
+    "max_len": 50
+  },
+  "fit_seconds": 398,
+  "test_users": 9263,
+  "n_items": 22976,
+  "requests": 1000,
+  "batch": 256,
+  "machine": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "processor": "arm",
+    "torch": "2.14.1",
+    "threads": 4,
+    "gpu": null
+  },
+  "backends": {
+    "fp32_eager": {
+      "description": "PyTorch FP32, eager, CPU",
+      "size_mb": 12.01,
+      "p50_ms": 1.538,
+      "p95_ms": 2.017,
+      "mean_ms": 1.561,
+      "users_per_s": 3605,
+      "ndcg@10": 0.01315,
+      "recall@10": 0.02116,
+      "speedup_p50_vs_fp32_eager": 1.0,
+      "throughput_vs_fp32_eager": 1.0
+    },
+    "fp32_compile": {
+      "description": "PyTorch FP32, torch.compile, CPU",
+      "size_mb": 12.01,
+      "p50_ms": 1.565,
+      "p95_ms": 1.857,
+      "mean_ms": 1.574,
+      "users_per_s": 4448,
+      "ndcg@10": 0.01315,
+      "recall@10": 0.02116,
+      "speedup_p50_vs_fp32_eager": 0.98,
+      "throughput_vs_fp32_eager": 1.23,
+      "ndcg@10_diff_vs_fp32_eager": {
+        "mean_diff": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "users": 9263,
+        "significant": false
+      }
+    },
+    "onnx_cpu": {
+      "description": "ONNX Runtime, CPU",
+      "size_mb": 23.27,
+      "p50_ms": 0.503,
+      "p95_ms": 0.851,
+      "mean_ms": 0.552,
+      "users_per_s": 4783,
+      "ndcg@10": 0.01315,
+      "recall@10": 0.02116,
+      "speedup_p50_vs_fp32_eager": 3.06,
+      "throughput_vs_fp32_eager": 1.33,
+      "ndcg@10_diff_vs_fp32_eager": {
+        "mean_diff": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "users": 9263,
+        "significant": false
+      }
+    }
+  }
+}
