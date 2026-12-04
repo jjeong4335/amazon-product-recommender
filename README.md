@@ -87,6 +87,25 @@ Does a transformer over each user's review sequence beat the recency list? `recs
 - **As a candidate source:** it raises candidate recall on test from 17.1% to 19.4%, and the ranker uses its score (49 splits). But the final accuracy gain is **not significant**: ranker_seq − ranker = +0.0004 [-0.0013, +0.0019].
 - **Run-to-run variation:** the 3-source ranker scored 0.0223 here and 0.0210 in the main run above. LightGBM's multi-threaded training is not bit-for-bit reproducible across environments (this run used a different OpenMP build). That variation is the size of the differences between rankers, so conclusions come from paired comparisons within one run. In this run both rankers beat the recency list (ranker +0.0019 [+0.0001, +0.0037], ranker_seq +0.0023 [+0.0003, +0.0041]); in the main run the difference was not significant.
 
+## SASRec inference: torch.compile, INT8, ONNX Runtime, TensorRT
+
+The same trained SASRec weights served by each backend (`scripts/bench_inference.py`; GPU run: [`notebooks/tensorrt_colab.ipynb`](notebooks/tensorrt_colab.ipynb)). Latency is one request (one user, batch 1) over 1,000 requests after a warm-up; NDCG@10 is on the full test set with the same top-10 code, compared per user against FP32. Full tables: [`results/inference_cpu.md`](results/inference_cpu.md), [`results/inference_cuda.md`](results/inference_cuda.md).
+
+| hardware | backend | p50 latency | users/s | NDCG@10 change |
+|---|---|---|---|---|
+| MacBook Pro (Apple silicon, CPU) | PyTorch FP32 | 1.54 ms | 3,605 | — |
+| | torch.compile | 1.57 ms (no gain) | 4,448 | none |
+| | **ONNX Runtime** | **0.50 ms (3.1×)** | 4,783 | none |
+| NVIDIA T4 (Colab) | PyTorch CUDA FP32 | 2.13 ms | 7,067 | — |
+| | PyTorch CUDA FP16 (autocast) | 2.09 ms | 11,105 | none (−0.00003, n.s.) |
+| | **TensorRT FP32 engine** | **0.67 ms (3.2× vs CUDA)** | 10,806 | none |
+
+- **Batch-1 latency is overhead-bound.** The model is small (12 MB), so PyTorch's per-operator dispatch dominates a single request. ONNX Runtime and TensorRT run one fused graph and cut that overhead about 3×. FP16 barely changes batch-1 latency but raises batched throughput 1.6×.
+- **INT8 dynamic quantization did not help.** On the T4 machine's CPU it was slower (0.86×) and saved 1.5% of size, because most of the model is the item embedding table, which dynamic quantization of Linear layers does not touch. The macOS PyTorch build has no quantized engine, so it is not in the laptop table.
+- **torch.compile** gave 1.3× on the Colab CPU but nothing on the laptop: compiled kernels help less when the run is already dominated by the final item dot product.
+- **TensorRT FP16 is not measured.** TensorRT 10 networks are strongly typed and the FP16 builder flag no longer exists; the script skips it rather than report a mislabelled number.
+- The ONNX file is larger (23 MB) because the item embedding is stored twice (lookup and scoring).
+
 ## Serving
 
 ```bash
