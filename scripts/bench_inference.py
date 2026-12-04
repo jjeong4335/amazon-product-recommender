@@ -163,7 +163,9 @@ def build_backends(model, device: str, out_dir: Path, sample: np.ndarray, skip_o
             backends["onnx_cpu"] = (lambda x, s=sess: s.run(None, {"x": x})[0], size, "ONNX Runtime, CPU")
             if device == "cuda":
                 try:
-                    for fp16 in (False, True):
+                    import tensorrt as trt
+                    # TensorRT 10 networks are strongly typed: the FP16 builder flag no longer exists
+                    for fp16 in (False, True) if hasattr(trt.BuilderFlag, "FP16") else (False,):
                         name = "tensorrt_fp16" if fp16 else "tensorrt_fp32"
                         backends[name] = (trt_backend(path, fp16, sample), size,
                                           f"TensorRT {'FP16' if fp16 else 'FP32'} engine (TensorRT Python API), CUDA")
