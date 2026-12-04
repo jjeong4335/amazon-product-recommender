@@ -102,9 +102,9 @@ The same trained SASRec weights served by each backend (`scripts/bench_inference
 
 - **Batch-1 latency is overhead-bound.** The model is small (12 MB), so PyTorch's per-operator dispatch dominates a single request. ONNX Runtime and TensorRT run one fused graph and cut that overhead about 3×. FP16 barely changes batch-1 latency but raises batched throughput 1.6×.
 - **INT8 dynamic quantization did not help.** On the T4 machine's CPU it was slower (0.86×) and saved 1.5% of size, because most of the model is the item embedding table, which dynamic quantization of Linear layers does not touch. The macOS PyTorch build has no quantized engine, so it is not in the laptop table.
-- **torch.compile** gave 1.3× on the Colab CPU but nothing on the laptop: compiled kernels help less when the run is already dominated by the final item dot product.
+- **torch.compile** gave 1.3× on the Colab CPU (1 thread) but nothing on the laptop (4 threads); the cause was not investigated.
 - **TensorRT FP16 is not measured.** TensorRT 10 networks are strongly typed and the FP16 builder flag no longer exists; the script skips it rather than report a mislabelled number.
-- The ONNX file is larger (23 MB) because the item embedding is stored twice (lookup and scoring).
+- The ONNX file (23 MB) is about twice the PyTorch state dict (12 MB); the item embedding is used for both lookup and scoring, which likely stores it twice (not verified).
 
 ## Serving
 
