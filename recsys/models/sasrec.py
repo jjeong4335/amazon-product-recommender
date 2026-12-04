@@ -185,9 +185,11 @@ def _net_module():
             h = self.drop(h) * keep
             # masked = a future position or a padding key; a position may always see itself,
             # so no row is fully masked (that would give NaN)
-            causal = torch.triu(torch.ones(length, length, dtype=torch.bool, device=x.device), diagonal=1)
+            # built from arange comparisons (not triu/eye) so the graph also exports to ONNX / TensorRT
+            pos = torch.arange(length, device=x.device)
+            causal = pos.unsqueeze(0) > pos.unsqueeze(1)          # key after query = future
             mask = causal.unsqueeze(0) | (x == 0).unsqueeze(1)
-            mask = mask & ~torch.eye(length, dtype=torch.bool, device=x.device).unsqueeze(0)
+            mask = mask & ~(pos.unsqueeze(0) == pos.unsqueeze(1)).unsqueeze(0)
             mask = mask.repeat_interleave(self.heads, dim=0)
             for blk in self.blocks:
                 h = blk(h, mask, keep)
