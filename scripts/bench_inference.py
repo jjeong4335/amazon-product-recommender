@@ -157,28 +157,62 @@ def build_backends(model, device: str, out_dir: Path, sample: np.ndarray, skip_o
             torch.onnx.export(base, torch.as_tensor(sample[:2]), str(path), input_names=["x"], output_names=["scores"],
                               dynamic_axes={"x": {0: "batch"}, "scores": {0: "batch"}}, opset_version=17, dynamo=False)
             size = path.stat().st_size
-            avail = ort.get_available_providers()
             opts = ort.SessionOptions()
             sess = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
             backends["onnx_cpu"] = (lambda x, s=sess: s.run(None, {"x": x})[0], size, "ONNX Runtime, CPU")
-            if "TensorrtExecutionProvider" in avail:
-                for fp16 in (False, True):
-                    prov = ("TensorrtExecutionProvider", {
-                        "trt_fp16_enable": fp16,
-                        "trt_engine_cache_enable": True,
-                        "trt_engine_cache_path": str(out_dir / "trt_cache"),
-                        "trt_profile_min_shapes": "x:1x50", "trt_profile_opt_shapes": "x:256x50",
-                        "trt_profile_max_shapes": "x:512x50"})
-                    s = ort.InferenceSession(str(path), opts, providers=[prov, "CUDAExecutionProvider"])
-                    s.run(None, {"x": sample[:1]})                # build the engine before timing
-                    name = "tensorrt_fp16" if fp16 else "tensorrt_fp32"
-                    backends[name] = (lambda x, s=s: s.run(None, {"x": x})[0], size,
-                                      f"TensorRT ({'FP16' if fp16 else 'FP32'}) via ONNX Runtime, CUDA")
-            elif device == "cuda":
-                print(f"TensorRT provider not available (providers: {avail})")
+            if device == "cuda":
+                try:
+                    for fp16 in (False, True):
+                        name = "tensorrt_fp16" if fp16 else "tensorrt_fp32"
+                        backends[name] = (trt_backend(path, fp16, sample), size,
+                                          f"TensorRT {'FP16' if fp16 else 'FP32'} engine (TensorRT Python API), CUDA")
+                except Exception as e:  # noqa: BLE001
+                    print(f"TensorRT unavailable: {type(e).__name__}: {e}")
         except Exception as e:  # noqa: BLE001
             print(f"ONNX export / runtime failed: {type(e).__name__}: {e}")
     return backends
+
+
+def trt_backend(onnx_path: Path, fp16: bool, sample: np.ndarray, max_batch: int = 512):
+    """Build a TensorRT engine from the ONNX file and run it on torch CUDA buffers.
+    Raises if TensorRT is missing, so no backend is ever mislabelled as TensorRT."""
+    import tensorrt as trt
+    import torch
+
+    log = trt.Logger(trt.Logger.WARNING)
+    builder = trt.Builder(log)
+    net = builder.create_network(0)
+    parser = trt.OnnxParser(net, log)
+    if not parser.parse(onnx_path.read_bytes()):
+        raise RuntimeError("; ".join(str(parser.get_error(i)) for i in range(parser.num_errors)))
+    cfg = builder.create_builder_config()
+    cfg.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, 2 << 30)
+    if fp16:
+        cfg.set_flag(trt.BuilderFlag.FP16)
+    L = sample.shape[1]
+    prof = builder.create_optimization_profile()
+    prof.set_shape("x", (1, L), (256, L), (max_batch, L))
+    cfg.add_optimization_profile(prof)
+    plan = builder.build_serialized_network(net, cfg)
+    if plan is None:
+        raise RuntimeError("engine build failed")
+    engine = trt.Runtime(log).deserialize_cuda_engine(plan)
+    ctx = engine.create_execution_context()
+    in_dtype = torch.int32 if engine.get_tensor_dtype("x") == trt.DataType.INT32 else torch.int64
+    stream = torch.cuda.Stream()
+
+    def run(x):
+        xt = torch.as_tensor(x, device="cuda").to(in_dtype).contiguous()
+        ctx.set_input_shape("x", tuple(xt.shape))
+        out = torch.empty(tuple(ctx.get_tensor_shape("scores")), device="cuda", dtype=torch.float32)
+        ctx.set_tensor_address("x", xt.data_ptr())
+        ctx.set_tensor_address("scores", out.data_ptr())
+        ctx.execute_async_v3(stream.cuda_stream)
+        stream.synchronize()
+        return out.cpu().numpy()
+
+    run(sample[:1])
+    return run
 
 
 # ---- measurement --------------------------------------------------------------------------
