@@ -117,11 +117,11 @@ def build_backends(model, device: str, out_dir: Path, sample: np.ndarray, skip_o
     base = scorer_module(copy.deepcopy(model.net).cpu().eval())
     backends = {}
 
-    def torch_backend(mod, dev, dtype=None):
+    def torch_backend(mod, dev, fp16=False):
         mod = mod.to(dev)
 
         def run(x):
-            with torch.inference_mode():
+            with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16, enabled=fp16):
                 t = torch.as_tensor(x, device=dev)
                 s = mod(t)
                 return s.float().cpu().numpy()
@@ -147,8 +147,9 @@ def build_backends(model, device: str, out_dir: Path, sample: np.ndarray, skip_o
     if device == "cuda" and torch.cuda.is_available():
         g = copy.deepcopy(base)
         backends["cuda_fp32"] = (torch_backend(g, "cuda"), state_bytes(base), "PyTorch FP32, eager, CUDA")
-        h = copy.deepcopy(base).half()
-        backends["cuda_fp16"] = (torch_backend(h, "cuda"), state_bytes(h), "PyTorch FP16, eager, CUDA")
+        h = copy.deepcopy(base)
+        backends["cuda_fp16"] = (torch_backend(h, "cuda", fp16=True), state_bytes(base),
+                                 "PyTorch FP16 autocast, eager, CUDA")
 
     if not skip_onnx:
         try:
