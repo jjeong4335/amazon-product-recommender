@@ -1,150 +1,150 @@
-# 설계 결정 기록
+# Design Decisions
 
-각 결정마다 무엇을 골랐는지, 버린 대안, 그리고 이유를 적었어요. 수치는 `results/` 파일에서 왔고, 그렇지 않은 수치는 따로 표시했어요.
+Each entry records what was chosen, the alternatives rejected, and why. Numbers come from files in `results/`; any number that does not is marked as such.
 
-## 데이터
+## Data
 
-**Amazon Reviews 2023, Video_Games 5-core를 쓴다**
-- 버린 대안
-  - MovieLens: 흔하고, 텍스트와 규모가 부족해요.
-  - Books: 5-core 기준 776K 유저라 노트북에서 numpy ALS로 돌리기 어려워요.
-  - H&M: Kaggle 계정이 필요하고, 대회 규정 문제가 있어요.
-- 이유
-  - 5-core 규모(유저 94,762 / 상품 25,612 / 상호작용 814,586)가 다른 사람이 재현한 데이터셋 수치와 맞아서 검증이 가능해요.
-  - 리뷰 텍스트가 있어서 LLM 단계로 이어가기 좋아요.
+**Use Amazon Reviews 2023, Video_Games 5-core**
+- Rejected alternatives
+  - MovieLens: overused, and lacks review text and scale.
+  - Books: 776K users at 5-core, too large for numpy ALS on a laptop.
+  - H&M: requires a Kaggle account and has competition-rule constraints.
+- Why
+  - The 5-core size (94,762 users / 25,612 items / 814,586 interactions) matches figures reported by others, so the loader can be validated against them.
+  - Review text makes a later LLM step straightforward.
 
-**데이터는 리뷰지 구매가 아니다**
-- 모든 문서에서 "interaction(리뷰)"이라고 써요. "purchase"라는 표현은 쓰지 않아요.
+**The data is reviews, not purchases**
+- All documents say "interaction (review)". The word "purchase" is not used.
 
-**메타데이터의 `average_rating`, `rating_number`는 읽지 않는다**
-- 2023년 수집 시점의 값이라 test 기간 리뷰가 이미 반영돼 있어요. 피처로 쓰면 미래 정보가 섞여요.
-- 평균 평점은 학습 구간 리뷰로 직접 계산해요.
+**Do not read `average_rating` or `rating_number` from the metadata**
+- These values were captured in 2023 and already include test-period reviews. Using them as features would leak future information.
+- Average ratings are computed directly from training-period reviews.
 
-## 평가
+## Evaluation
 
-**공식 분할 두 개를 쓴다: timestamp(메인), last_out(논문 비교용)**
-- 버린 대안: 직접 만든 80/10/10 시간순 분할
-  - 공식 timestamp 분할이 같은 성질(미래 누수 없음)을 가지면서 다른 결과와 비교까지 돼서, 따로 만들 필요가 없었어요.
-- 실제로 두 분할의 순위가 달랐어요.
-  - last_out에서는 ALS 0.0423, recent_popular 0.0015였어요.
-  - timestamp에서는 recent_popular 0.0204가 가장 높았어요.
-  - last_out은 다른 유저의 미래 리뷰가 학습에 들어가서 협업 필터링이 유리해요. 실제 서비스 조건에 가까운 timestamp를 메인으로 둬요.
+**Use both official splits: timestamp (main) and last_out (for comparison with papers)**
+- Rejected alternative: a custom 80/10/10 chronological split
+  - The official timestamp split has the same property (no future leakage) and is comparable with other results, so a custom split was unnecessary.
+- The two splits ranked models differently.
+  - On last_out: ALS 0.0423, recent_popular 0.0015.
+  - On timestamp: recent_popular scored highest at 0.0204.
+  - last_out lets other users' future reviews into training, which favors collaborative filtering. timestamp is closer to real serving conditions, so it is the main split.
 
-**정답 = 평가 구간에 새로 리뷰한 상품 전체 (평점 4점 이상만이 아님)**
-- 공식 벤치마크와 같은 기준이에요. "다음에 interaction할 상품 예측"이라는 목적과도 맞아요.
+**Ground truth = every item newly reviewed in the evaluation period (not only ratings ≥ 4)**
+- Matches the official benchmark and the goal of predicting the next item a user interacts with.
 
-**cold-start는 제외하되 숨기지 않는다**
-- timestamp test 행의 56.6%가 처음 보는 유저나 상품이에요. 협업 필터링으로는 점수를 낼 수 없어서 평가에서 빼요.
-- 신규 유저 수, 신규 상품 수, 제외된 행 비율은 결과표에 항상 같이 적어요.
-- 서비스에서는 이런 유저에게 RecentPopular를 대체 추천으로 보여 줘요.
+**Exclude cold-start, but do not hide it**
+- 56.6% of timestamp test rows involve an unseen user or item. Collaborative filtering cannot score them, so they are excluded from evaluation.
+- New-user counts, new-item counts and the excluded-row share are always reported alongside results.
+- In serving, these users get RecentPopular as a fallback.
 
-**신뢰구간은 따로 낸 것과 paired, 두 가지를 다 본다**
-- 두 모델의 신뢰구간이 겹쳐도, 같은 유저에서 한쪽이 꾸준히 높으면 실제 차이일 수 있어요. 그래서 유저별 차이를 재표본하는 paired bootstrap으로 판단해요.
-- 테스트(`test_paired_bootstrap_sees_a_consistent_small_gain`)로 이 성질을 확인해요.
+**Report both separate and paired confidence intervals**
+- Two models' intervals can overlap even when one is consistently better for the same users. Decisions use a paired bootstrap that resamples per-user differences.
+- A test (`test_paired_bootstrap_sees_a_consistent_small_gain`) checks this property.
 
-**P@10과 Hit rate는 결과표에서 뺀다**
-- leave-one-out에서는 정답이 1개라 P@10이 최대 0.1이고, Hit rate가 Recall과 같아요.
+**Drop P@10 and hit rate from results tables**
+- Under leave-one-out there is a single target, so P@10 is capped at 0.1 and hit rate equals recall.
 
-## 모델
+## Models
 
-**ALS를 numpy로 직접 구현한다**
-- 버린 대안: `implicit` 라이브러리 (더 빠르지만 내부를 설명하기 어려워요).
-- 처음 버전의 손실 계산은 유저×상품 전체 행렬(이론상 19.4GB)을 만들었어요. 지금은 Gram 행렬과 관측된 칸만으로 계산해요.
-  - 합성 데이터 기준 최대 메모리 0.88GB(`results/bench_als.json`)예요.
-  - 19.4GB는 계산상 추정치이고, 실제로 측정한 값이 아니에요.
+**Implement ALS directly in numpy**
+- Rejected alternative: the `implicit` library (faster, but harder to explain internally).
+- The first loss computation built the full users × items matrix (theoretically 19.4 GB). It now uses Gram matrices and observed cells only.
+  - Peak memory on same-size synthetic data: 0.88 GB (`results/bench_als.json`).
+  - 19.4 GB is a calculated estimate, not a measurement.
 
-**일괄 계산(batched solve)은 시도했다가 버렸다**
-- 유저를 묶어서 한 번에 `np.linalg.solve`로 푸는 방식을 실제 timestamp 데이터에서 재 봤어요.
-  - 64 factors 기준 유저 단계: 일괄 계산 5.7초(einsum 버전은 13.6초), 한 명씩 푸는 반복문 4.5초. 메모리도 더 썼어요.
-  - 이 수치는 개발 중에 클라우드 작업 환경에서 한 번 잰 값이라 `results/`에는 없어요.
-- 결과가 같은데 더 느리고 복잡해서 반복문을 유지했어요.
+**Batched solve was tried and dropped**
+- Solving users in batches with a single `np.linalg.solve` was measured on the real timestamp data.
+  - User step at 64 factors: batched 5.7 s (einsum variant 13.6 s) vs. per-user loop 4.5 s, with higher memory use.
+  - Measured once in a cloud dev environment during development; not in `results/`.
+- Same results, slower and more complex, so the loop was kept.
 
-**RecentPopular 기간 = 180일 (valid에서 선택)**
-- valid NDCG@10: 30일 .0137 / 90일 .0166 / 180일 .0178 / 365일 .0144 / 730일 .0127 (개발 중 분석). 지금은 90/180/365일을 탐색 범위에 넣어 매번 valid로 다시 골라요.
-- 기간 끝은 실행 시각이 아니라 학습 데이터의 마지막 시점이에요.
+**RecentPopular window = 180 days (selected on validation)**
+- Validation NDCG@10: 30 d .0137 / 90 d .0166 / 180 d .0178 / 365 d .0144 / 730 d .0127 (development analysis). The search now covers 90/180/365 days and re-selects on validation each run.
+- The window ends at the last training timestamp, not at run time.
 
-**랭커 후보: RRF 100개 → 세 모델 Top 100의 합집합**
-- 첫 버전은 ALS와 ItemKNN을 RRF로 합쳐 100개로 잘랐어요.
-  - test 정답 중 후보에 든 비율이 5.5%였어요.
-  - 학습 유저의 87%가 후보 안에 정답이 하나도 없었어요.
-- valid에서 비교한 후보 재현율(`results/candidate_recall_timestamp.json`)
+**Ranker candidates: RRF top 100 → union of each model's top 100**
+- The first version merged ALS and ItemKNN with RRF and truncated to 100.
+  - Only 5.5% of test targets were in the candidate set.
+  - 87% of training users had no target among their candidates.
+- Validation candidate recall (`results/candidate_recall_timestamp.json`)
   - RRF 100: 8.3%
-  - RecentPopular 100 단독: 15.9%
-  - 세 모델 합집합: 23.2%
-- RRF로 합친 뒤 100개로 자르면, 강한 후보원(최근 인기)이 약한 후보원과 섞이면서 잘려 나갔어요. 합집합은 아무것도 자르지 않고, 순위 결정은 랭커에 맡겨요. RRF 점수는 피처로 남겼어요.
-- 결과 (`results/eval_timestamp.json`)
-  - test 후보 재현율: 5.5% → 17.1%
-  - 후보에 정답이 없는 학습 유저: 87% → 67%
-  - 랭커 NDCG@10: 0.0139 → 0.0210
-- 이 0.0210은 RecentPopular(0.0204)와 통계적으로 같아요(paired 차이 +0.0006 [−0.0015, +0.0025]). 정확도는 같지만 상위 10개가 덮는 카탈로그가 0.07% → 5.94%로 늘어서 개인화가 돼요.
+  - RecentPopular 100 alone: 15.9%
+  - Union of three models: 23.2%
+- Merging with RRF and then truncating to 100 mixed the strong source (recent popularity) with weaker ones and cut it off. The union truncates nothing and leaves ranking to the ranker. RRF scores are kept as features.
+- Results (`results/eval_timestamp.json`)
+  - Test candidate recall: 5.5% → 17.1%
+  - Training users with no target in candidates: 87% → 67%
+  - Ranker NDCG@10: 0.0139 → 0.0210
+- This 0.0210 is statistically tied with RecentPopular (0.0204) (paired difference +0.0006 [−0.0015, +0.0025]). Accuracy is the same, but top-10 catalog coverage rises from 0.07% to 5.94%, so recommendations are personalized.
 
-**랭커 학습: valid를 A/B로 나눈다**
-- 같은 valid로 학습 라벨과 조기 종료·설정 선택을 다 하면, valid 점수가 낙관적으로 나와서 모델 선택을 믿기 어려워요. test는 따로 떼어 두었으니 test 자체가 오염되는 건 아니에요.
-- 후보에 정답이 없는 유저는 학습에서만 빼요. 평가에서는 빼지 않고, 정답을 후보에 억지로 넣지도 않아요.
+**Ranker training: split validation into A/B**
+- Using the same validation set for training labels, early stopping and hyperparameter selection makes validation scores optimistic and model selection unreliable. The test set is held out separately, so test itself is not contaminated.
+- Users with no target among candidates are dropped from training only. They stay in evaluation, and targets are never forced into candidates.
 
-**LightGBM은 `eval_set` 인자를 쓴다**
-- 4.7에서 deprecated지만 4.x 전체에서 동작해요. 새 인자 `eval_X`로 바꿨더니 CI에서 타입 에러가 나서 되돌렸어요. 경고만 숨겨요.
+**LightGBM uses the `eval_set` argument**
+- Deprecated in 4.7 but works across all 4.x. Switching to the new `eval_X` argument caused a type error in CI, so it was reverted; only the warning is suppressed.
 
-## 서빙
+## Serving
 
-**추천은 미리 계산해 두고, API는 읽기만 한다**
-- 버린 대안: 요청마다 모델 추론
-- 요청 하나가 기본키 조회 한 번(`model_version, user_id, rank`)이라 지연시간이 예측 가능해요. 모델 학습은 무거운 오프라인 작업이라 서빙과 분리했어요.
+**Precompute recommendations; the API only reads**
+- Rejected alternative: model inference per request
+- Each request is a single primary-key lookup (`model_version, user_id, rank`), so latency is predictable. Training is a heavy offline job, kept separate from serving.
 
-**모델 버전 전환은 트랜잭션 하나로**
-- 새 버전을 다 적재한 다음, 같은 트랜잭션 안에서 활성 버전을 바꿔요. 읽는 쪽은 반쯤 적재된 모델을 볼 일이 없어요.
-- 부분 유니크 인덱스로 활성 버전은 항상 1개만 있게 해요. 그래서 전환은 "기존 해제 → 새 버전 활성" 두 단계로 해요.
+**Switch model versions in a single transaction**
+- A new version is fully loaded first, then the active version is switched within one transaction. Readers never see a half-loaded model.
+- A partial unique index guarantees exactly one active version, so the switch is two steps: deactivate the old version, then activate the new one.
 
-**검색은 PostgreSQL 전문 검색으로**
-- 버린 대안: Elasticsearch (규모에 비해 과해요)
-- 제목에 `tsvector` 생성 컬럼과 GIN 인덱스를 둬요. 의미 검색은 아래 항목에 정리했어요.
+**Search uses PostgreSQL full-text search**
+- Rejected alternative: Elasticsearch (overkill at this scale)
+- Titles have a generated `tsvector` column with a GIN index. Semantic search is covered below.
 
-**웹 프레임워크와 DB에서 독립된 서비스 계층**
-- 규칙(k 범위, cold-start 대체, 404/503 판단)은 `serving/service.py`에 두고, 메모리 안의 가짜 저장소로 테스트해요. FastAPI와 PostgreSQL 연결은 얇은 껍데기로만 둬요. CI에서는 실제 PostgreSQL 16으로 통합 테스트를 돌려요.
+**Service layer independent of web framework and database**
+- Rules (k range, cold-start fallback, 404/503 decisions) live in `serving/service.py` and are tested against an in-memory fake store. FastAPI and PostgreSQL are thin adapters. CI runs integration tests against real PostgreSQL 16.
 
-**의미 검색은 pgvector, 임베딩은 fastembed(bge-small)**
-- 버린 대안 1: 별도 벡터 DB(Pinecone, Qdrant 등). 아이템이 2만 5천 개라 PostgreSQL 안에서 충분해요. 운영할 부품이 하나 늘지 않고, 제목과 조인도 한 쿼리로 돼요.
-- 버린 대안 2: sentence-transformers. PyTorch가 따라와서 API 이미지가 수 GB가 돼요. fastembed는 ONNX라 가볍고, 모델은 이미지를 빌드할 때 내려받아요. 그래서 서빙 중에는 네트워크가 필요 없어요.
-- 모델은 BAAI/bge-small-en-v1.5예요(384차원, MIT 라이선스). 노트북 CPU에서도 돌아가는 크기예요.
-- HNSW 색인을 쓰고 `ef_search = 100`으로 둬요. 정확한 검색과 비교한 top-10 일치율은 99.2%(카테고리) / 95.1%(설명)예요.
-- 평가는 공정하게 했어요.
-  - 두 색인 모두 **제목만** 봐요.
-  - 검색어는 제목이 아닌 다른 필드(카테고리, 설명)에서 만들어요.
-  - 설명형 검색어에서는 제목에 있는 단어를 빼요.
-- 결과: 카테고리 검색 precision@10이 0.107에서 0.348로 올랐어요. 같은 검색어끼리 비교한 차이는 +0.241 [+0.196, +0.288]이에요.
+**Semantic search with pgvector; embeddings with fastembed (bge-small)**
+- Rejected alternative 1: a separate vector DB (Pinecone, Qdrant, etc.). With 25K items, PostgreSQL is sufficient: no extra component to operate, and joins with titles happen in one query.
+- Rejected alternative 2: sentence-transformers. It pulls in PyTorch and makes the API image several GB. fastembed uses ONNX and is lightweight; the model is downloaded at image build time, so serving needs no network access.
+- Model: BAAI/bge-small-en-v1.5 (384 dimensions, MIT license), small enough for a laptop CPU.
+- HNSW index with `ef_search = 100`. Top-10 agreement with exact search: 99.2% (category) / 95.1% (description).
+- Evaluation was kept fair.
+  - Both indexes see **titles only**.
+  - Queries are built from non-title fields (category, description).
+  - Description queries have title words removed.
+- Result: category-query precision@10 rose from 0.107 to 0.348. Paired difference on the same queries: +0.241 [+0.196, +0.288].
 
-**혼합 검색(RRF)은 기본값으로 두지 않았어요**
-- 예상은 "키워드 + 의미를 합치면 더 좋다"였어요. 측정해 보니 두 검색어 세트 모두에서 의미 검색만 쓸 때보다 유의하게 나빴어요(카테고리 −0.072).
-- 원인: 긴 검색어에도 결과가 나오게 하려면 키워드 쪽이 "단어 하나라도 맞으면" 방식이어야 해요. 그런데 이 목록의 질이 낮아요(0.146). RRF는 순위만 보고 합치기 때문에 약한 목록이 섞이면 결과가 흐려져요.
-- 그래서 `mode=hybrid`는 옵션으로만 남겼어요. 제목에 정확한 모델명이 들어가는 검색("PS5 DualSense")처럼 키워드가 강한 경우를 위해서예요.
-- 한계: 검색어가 실제 사용자 검색 기록이 아니라 메타데이터로 만든 거예요. 카테고리 라벨에도 잡음이 있어요.
+**Hybrid search (RRF) is not the default**
+- The expectation was that combining keyword and semantic search would help. Measured on both query sets, it was significantly worse than semantic search alone (category −0.072).
+- Cause: for long queries to return results, the keyword side must match on any single word, and that list is low quality (0.146). RRF merges by rank only, so a weak list dilutes the result.
+- `mode=hybrid` remains as an option for keyword-heavy queries where the exact model name appears in the title (e.g. "PS5 DualSense").
+- Limitation: queries are built from metadata, not real user search logs, and category labels are noisy.
 
-## 웹 앱
+## Web app
 
-**Next.js + TypeScript, API는 Next가 프록시**
-- 브라우저는 웹 앱 주소로만 요청하고, `/api/*`를 Next가 FastAPI로 넘겨요(rewrites).
-- 그래서 API에 CORS 설정이 필요 없고, API 주소가 페이지에 노출되지 않아요.
-- 버린 대안: 브라우저가 API를 직접 호출하기(CORS와 API 공개 주소가 필요해요).
+**Next.js + TypeScript, with Next proxying the API**
+- The browser only calls the web app; Next forwards `/api/*` to FastAPI (rewrites).
+- No CORS configuration is needed, and the API address is not exposed to the page.
+- Rejected alternative: calling the API directly from the browser (requires CORS and a public API address).
 
-**화면 테스트는 Playwright, 실제 스택에 대해서**
-- 버린 대안: Jest로 컴포넌트만 테스트하기(가짜 API 응답으로는 서빙 계층과의 연결이 검증되지 않아요).
-- CI에서 pgvector DB, 데모 데이터를 넣은 API, Next.js 프로덕션 빌드를 모두 띄우고, 브라우저로 사용자 흐름 4개를 확인해요.
-- 데모 데이터는 직접 지은 제목 24개(모험, 레이싱, PC 액세서리 세 그룹)예요. 그래서 데이터셋을 받지 않아도 되고, 같은 그룹끼리 이웃이 되니 "찜한 모험 게임 → 모험 게임 추천" 같은 결과를 검사할 수 있어요.
+**UI tests with Playwright against the real stack**
+- Rejected alternative: Jest component tests only (mocked API responses do not verify the connection to the serving layer).
+- CI brings up a pgvector DB, the API loaded with demo data, and a Next.js production build, then checks four user flows in a browser.
+- Demo data is 24 hand-written titles in three groups (adventure, racing, PC accessories). No dataset download is needed, and since items in a group are neighbors, results like "liked an adventure game → adventure games recommended" can be asserted.
 
-**토큰은 localStorage에 저장**
-- 데모 앱이라 단순하게 했어요. 실제 서비스라면 XSS에 대비해 httpOnly 쿠키를 써야 해요. 이 한계는 면접에서 먼저 말할 수 있게 적어 둬요.
+**Tokens are stored in localStorage**
+- Kept simple for a demo app. A production service should use httpOnly cookies to mitigate XSS. Documented as a known limitation.
 
-## 딥러닝 순차 모델 (SASRec)
+## Sequential deep learning model (SASRec)
 
-**SASRec을 단독 모델과 랭커 후보 생성기로 둘 다 평가**
-- 버린 대안: 새 프로젝트를 따로 만들기. 같은 평가 틀 안에 넣어야 기존 모델과 같은 사용자로 짝지어 비교할 수 있어요.
-- 조기 종료는 학습 데이터 안에서 떼어 낸 아이템으로만 해요. valid와 test는 학습 중에 보지 않아요.
-- 결과:
-  - 단독 SASRec은 ALS보다 낫지만 최근 인기 목록에는 져요(-0.0074 [-0.0093, -0.0055]).
-  - 후보로 넣으면 후보 재현율은 17.1%에서 19.4%로 오르지만, 최종 정확도 향상은 유의하지 않아요(+0.0004 [-0.0013, +0.0019]).
-  - 그래서 서빙 모델은 바꾸지 않았어요.
+**Evaluate SASRec both as a standalone model and as a ranker candidate generator**
+- Rejected alternative: a separate project. Keeping it in the same evaluation framework allows paired comparison with existing models on the same users.
+- Early stopping uses only items held out from training data. Validation and test are never seen during training.
+- Results:
+  - Standalone SASRec beats ALS but loses to the recent-popularity list (−0.0074 [−0.0093, −0.0055]).
+  - As a candidate source, it raises candidate recall from 17.1% to 19.4%, but the final accuracy gain is not significant (+0.0004 [−0.0013, +0.0019]).
+  - The serving model was therefore left unchanged.
 
-**macOS에서 PyTorch와 LightGBM 충돌**
-- pip로 설치한 torch는 자체 libomp를 가지고 있어서, 한 프로세스에서 LightGBM과 함께 쓰면 segmentation fault가 나요.
-- conda-forge의 pytorch와 llvm-openmp로 설치하면 둘이 같은 libomp를 써서 해결돼요.
-- 이 과정에서 OpenMP 빌드가 바뀌어 같은 랭커 점수가 0.0210에서 0.0223로 달라졌어요. 그래서 결론은 같은 실행 안에서 짝지은 비교로만 내요.
+**PyTorch and LightGBM conflict on macOS**
+- pip-installed torch ships its own libomp, causing a segmentation fault when used with LightGBM in the same process.
+- Installing pytorch and llvm-openmp from conda-forge makes both share one libomp, which resolves it.
+- The OpenMP build change shifted the same ranker's score from 0.0210 to 0.0223, so conclusions are drawn only from paired comparisons within the same run.

@@ -184,7 +184,7 @@ Passwords use scrypt (stdlib, per-user salt, constant-time compare). Tokens are 
 - **No leakage from metadata:** item `average_rating` / `rating_number` (collected in 2023) are never loaded; every feature is computed from the training history; "last 180 days" ends at the last training timestamp.
 - **Uncertainty:** user-level bootstrap (1,000 resamples) and paired bootstrap for model differences.
 
-Design choices and rejected alternatives: [`DECISIONS.md`](DECISIONS.md). Interview prep: [`INTERVIEW.md`](INTERVIEW.md).
+Design choices and rejected alternatives: [`DECISIONS.md`](DECISIONS.md).
 
 ## Run
 
