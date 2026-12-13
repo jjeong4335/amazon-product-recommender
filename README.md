@@ -200,6 +200,16 @@ python scripts/latency.py --requests 1000                      # p50 / p95 -> re
 - Fault injection for drills, off unless set: `FAULT_ERROR_RATE=0.3 FAULT_LATENCY_MS=400` (operational routes are never affected). `scripts/load_test.py` generates traffic and reports client-side p50/p95/p99 and the error rate.
 - The `observability` CI job runs the real API (two workers, PostgreSQL) with Prometheus. Under a baseline load no alert may fire. With faults injected, the error-rate and p95 alerts must fire. With the database stopped, `/ready` must return 503 while `/live` stays 200.
 
+Measured in CI (GitHub Actions runner, 2 workers, demo data, 8 concurrent clients; [run 49157267942](https://github.com/jjeong4335/amazon-product-recommender/actions/runs/49157267942)):
+
+| Drill | Result |
+|---|---|
+| Baseline, 60 s | 69,609 requests, 1,160 req/s, 0% errors, p50 6.6 ms, p95 11.1 ms, p99 13.6 ms; no alert fired |
+| 30% injected 5xx + 400 ms | p95 alert firing after about 2 min 20 s, error-rate alert after about 2 min 35 s (2-minute rate window plus `for: 1m`) |
+| PostgreSQL stopped | `/ready` 503, `/live` 200, `recsys_ready` 0 |
+
+These are loopback numbers on a small demo catalog, not a production capacity figure.
+
 ## Web app
 
 `web/` is a Next.js + TypeScript app.
