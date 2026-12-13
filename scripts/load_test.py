@@ -45,8 +45,16 @@ def main():
     a = ap.parse_args()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     urllib.request.install_opener(opener)
-    with urllib.request.urlopen(f"{a.url}/popular?k=50", timeout=10) as r:
-        items = [x["item_id"] for x in json.loads(r.read())["items"]]
+    items = None
+    for attempt in range(20):        # the item list is setup, not load: retry through injected faults
+        try:
+            with urllib.request.urlopen(f"{a.url}/popular?k=50", timeout=10) as r:
+                items = [x["item_id"] for x in json.loads(r.read())["items"]]
+            break
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.5)
+    if not items:
+        raise SystemExit("could not fetch the item list from /popular")
     users = ([u.strip() for u in open(a.users_file) if u.strip()] if a.users_file
              else [f"demo-u{i}" for i in range(150)])
     routes = [("recommend", 50), ("popular", 20), ("similar", 15), ("items", 15)]
