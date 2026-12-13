@@ -185,8 +185,10 @@ class PostgresRepository:
                ORDER BY score DESC, item_id LIMIT %s""", (version, user_id, k))
 
     def ping(self) -> bool:
+        # short pool timeout: readiness checks and scrapes must answer quickly when the database is down
         try:
-            self._all("SELECT 1", ())
+            with self.pool.connection(timeout=2) as conn:
+                conn.execute("SELECT 1")
             return True
         except psycopg.Error:
             return False

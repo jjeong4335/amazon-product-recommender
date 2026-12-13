@@ -116,3 +116,126 @@ jobs:
           python -m recsys.mlops.pipeline monitor --data synthetic --drift | tee drift.json
           grep -q '"retrain_recommended": true' drift.json
           python -m recsys.mlops.pipeline status
+
+  # API observability: promtool rule tests, then the real API (2 workers, PostgreSQL) scraped by
+  # Prometheus under load; a baseline must fire nothing, injected faults must fire the error-rate
+  # and p95 alerts, and losing the database must flip /ready to 503 while /live stays up.
+  observability:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: recsys
+          POSTGRES_PASSWORD: recsys
+          POSTGRES_DB: recsys
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U recsys" --health-interval 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://recsys:recsys@localhost:5432/recsys
+      PROM: prom/prometheus:v3.1.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Alert rules (promtool)
+        run: |
+          docker run --rm -v "$PWD/monitoring:/m" -w /m --entrypoint promtool $PROM check rules alerts.yml
+          docker run --rm -v "$PWD/monitoring:/m" -w /m --entrypoint promtool $PROM test rules alerts_test.yml
+      - run: pip install -r requirements.txt -r requirements-serving.txt
+      - run: python scripts/seed_demo.py
+      - name: Start the API (2 workers, multiprocess metrics)
+        run: |
+          export JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')
+          echo "JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"   # later steps; this step uses the export
+          cat > start_api.sh <<'SH'
+          # stop any previous API and wait until the port is really free before starting again
+          pkill -f "uvicorn serving.app" || true
+          for i in $(seq 30); do curl -s --max-time 1 -o /dev/null localhost:8000/live || break; sleep 1; done
+          pkill -9 -f "multiprocessing.spawn" || true
+          sleep 1
+          rm -rf /tmp/prom && mkdir /tmp/prom
+          echo "=== start $(date -u +%T) FAULT_ERROR_RATE=${FAULT_ERROR_RATE:-0} FAULT_LATENCY_MS=${FAULT_LATENCY_MS:-0}" >> api.log
+          PROMETHEUS_MULTIPROC_DIR=/tmp/prom nohup uvicorn serving.app:app --port 8000 --workers 2 >> api.log 2>&1 &
+          for i in $(seq 90); do
+            [ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' localhost:8000/ready)" = 200 ] && exit 0; sleep 1
+          done
+          grep -v '"route"' api.log | tail -60
+          exit 1
+          SH
+          bash start_api.sh
+      - name: Start Prometheus and Grafana
+        run: |
+          docker run -d --name prom --network host \
+            -v "$PWD/monitoring/prometheus-ci.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro" $PROM
+          docker run -d --name grafana -p 3001:3000 -e GF_SECURITY_ADMIN_PASSWORD=ci \
+            -v "$PWD/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro" \
+            -v "$PWD/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro" grafana/grafana:11.4.0
+          for i in $(seq 60); do
+            curl -s 'localhost:9090/api/v1/query?query=up%7Bjob%3D%22recsys-api%22%7D' | grep -q '"1"\]' && break; sleep 2
+          done
+          curl -s 'localhost:9090/api/v1/query?query=up' ; echo
+          for i in $(seq 40); do curl -sf localhost:3001/api/health && break; sleep 3; done
+          curl -sf -u admin:ci 'localhost:3001/api/search?query=Recsys' | grep -q recsys-api
+      - name: Baseline load - no alert may fire
+        run: |
+          mkdir -p results/ci
+          python scripts/load_test.py --seconds 60 --concurrency 8 --out results/ci/load_baseline.json
+          sleep 15
+          curl -s localhost:9090/api/v1/alerts | tee results/ci/alerts_baseline.json
+          python - <<'PY'
+          import json
+          a = json.load(open("results/ci/alerts_baseline.json"))["data"]["alerts"]
+          firing = [x["labels"]["alertname"] for x in a if x["state"] == "firing"]
+          assert not firing, firing
+          PY
+      - name: Fault drill - 30% errors and +400 ms must fire both alerts
+        run: |
+          FAULT_ERROR_RATE=0.3 FAULT_LATENCY_MS=400 bash start_api.sh
+          python scripts/load_test.py --seconds 330 --concurrency 8 --out results/ci/load_faults.json &
+          LOAD_PID=$!
+          for i in $(seq 66); do
+            curl -s localhost:9090/api/v1/alerts > results/ci/alerts_faults.json
+            python - <<'PY' && break
+          import json, sys
+          a = json.load(open("results/ci/alerts_faults.json"))["data"]["alerts"]
+          firing = {x["labels"]["alertname"] for x in a if x["state"] == "firing"}
+          print(sorted(firing))
+          sys.exit(0 if {"RecsysAPIHighErrorRate", "RecsysAPIHighLatencyP95"} <= firing else 1)
+          PY
+            sleep 5
+          done
+          python -c "import json,sys; a=json.load(open('results/ci/alerts_faults.json'))['data']['alerts']; f={x['labels']['alertname'] for x in a if x['state']=='firing'}; sys.exit(0 if {'RecsysAPIHighErrorRate','RecsysAPIHighLatencyP95'} <= f else 1)"
+          kill -INT $LOAD_PID 2>/dev/null || true
+      - name: Readiness drill - database down
+        run: |
+          bash start_api.sh
+          docker stop ${{ job.services.postgres.id }}
+          sleep 3
+          ready=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' localhost:8000/ready)
+          live=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' localhost:8000/live)
+          echo "ready=$ready live=$live"; [ "$ready" = 503 ] && [ "$live" = 200 ]
+          curl -s --max-time 30 localhost:8000/metrics | grep -E '^recsys_(ready|db_up) 0'
+      - name: Summary
+        if: always()
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          for name in ("load_baseline", "load_faults"):
+              p = f"results/ci/{name}.json"
+              if os.path.exists(p):
+                  d = json.load(open(p))
+                  print(f"- {name}: {d['requests']} requests, {d['rps']} rps, error rate {d['error_rate']:.1%}, "
+                        f"p50 {d['p50_ms']} ms, p95 {d['p95_ms']} ms, p99 {d['p99_ms']} ms")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: observability
+          path: |
+            results/ci/
+            api.log

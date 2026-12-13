@@ -5,6 +5,7 @@
 #   docker compose run --rm -v "$PWD/scripts:/app/scripts" api python scripts/embed_items.py
 #   curl localhost:8000/health
 #   open http://localhost:3000             # web app
+#   docker compose --profile monitoring up -d   # + Prometheus (localhost:9090) and Grafana (localhost:3001)
 services:
   db:
     image: pgvector/pgvector:pg16     # PostgreSQL 16 + pgvector
@@ -22,10 +23,13 @@ services:
       retries: 20
   api:
     build: .
+    ports: ["8000:8000"]
     environment:
       DATABASE_URL: postgresql://recsys:recsys@db:5432/recsys
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (see .env.example)}
-    ports: ["8000:8000"]
+      # drills only, e.g. FAULT_ERROR_RATE=0.3 FAULT_LATENCY_MS=400 docker compose up -d api
+      FAULT_ERROR_RATE: ${FAULT_ERROR_RATE:-0}
+      FAULT_LATENCY_MS: ${FAULT_LATENCY_MS:-0}
     depends_on:
       db:
         condition: service_healthy
@@ -36,5 +40,24 @@ services:
         API_URL: http://api:8000
     ports: ["3000:3000"]
     depends_on: [api]
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [monitoring]
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    depends_on: [api]
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: [monitoring]
+    ports: ["127.0.0.1:3001:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
 volumes:
   pgdata:
