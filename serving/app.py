@@ -2,14 +2,17 @@
 
     uvicorn serving.app:app --port 8000
 """
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
+from serving import observability
 from serving.auth import Unauthorized
 from serving.service import MAX_K, Conflict, NotFound, NotReady, Service
 
 app = FastAPI(title="amazon-recsys", version="1.0")
+observability.install(app)
 _service: Service | None = None
 
 
@@ -133,4 +136,28 @@ def my_recommendations(k: int = Query(10, ge=1, le=MAX_K), user: int = Depends(c
 
 @app.get("/health")
 def health(svc: Service = Depends(get_service)):
+    """Detailed status, always 200 (for people and the web app)."""
     return svc.health()
+
+
+@app.get("/live")
+def live():
+    """Liveness: the process answers. Never touches the database."""
+    return {"status": "alive"}
+
+
+@app.get("/ready")
+def ready(svc: Service = Depends(get_service)):
+    """Readiness: 200 only when the database answers and a model version is active, else 503,
+    so a load balancer or orchestrator stops sending traffic to an instance that cannot serve."""
+    h = svc.health()
+    return JSONResponse(h, status_code=200 if h["status"] == "ok" else 503)
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics(svc: Service = Depends(get_service)):
+    try:
+        h = svc.health()
+    except Exception:                                   # database unreachable: still report, as not ready
+        h = {"status": "degraded", "database": False}
+    return Response(observability.metrics_payload(h), media_type=observability.CONTENT_TYPE)

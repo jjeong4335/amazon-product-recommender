@@ -8,5 +8,8 @@ RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-smal
 COPY serving/ serving/
 COPY sql/ sql/
 EXPOSE 8000
-# 2 workers: each request is one indexed DB lookup, so the API is I/O-bound
-CMD ["uvicorn", "serving.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# 2 workers: each request is one indexed DB lookup, so the API is I/O-bound.
+# Metrics from both workers are aggregated through this directory (prometheus_client multiprocess
+# mode); it is emptied at every start so counters from a previous container run never leak in.
+ENV PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus
+CMD ["sh", "-c", "rm -rf \"$PROMETHEUS_MULTIPROC_DIR\" && mkdir -p \"$PROMETHEUS_MULTIPROC_DIR\" && exec uvicorn serving.app:app --host 0.0.0.0 --port 8000 --workers 2"]

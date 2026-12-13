@@ -1,0 +1,36 @@
+# API alert rules. Unit tests: promtool test rules monitoring/alerts_test.yml
+# Operational routes (/health, /live, /ready) are excluded from error and latency SLOs.
+groups:
+  - name: recsys-api
+    rules:
+      - alert: RecsysAPIDown
+        expr: up{job="recsys-api"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Recommendation API is not answering scrapes"
+
+      - alert: RecsysAPINotReady
+        expr: recsys_ready == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "API up but not ready (database unreachable or no active model version)"
+
+      - alert: RecsysAPIHighErrorRate
+        expr: |
+          sum(rate(recsys_http_requests_total{status=~"5..", route!~"/health|/live|/ready"}[2m]))
+            / sum(rate(recsys_http_requests_total{route!~"/health|/live|/ready"}[2m])) > 0.05
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of API requests fail with 5xx"
+
+      - alert: RecsysAPIHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (le) (
+            rate(recsys_http_request_duration_seconds_bucket{route!~"/health|/live|/ready"}[2m]))) > 0.25
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "API p95 latency {{ $value | humanizeDuration }} (SLO 250 ms)"

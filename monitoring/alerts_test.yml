@@ -1,0 +1,65 @@
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - name: healthy traffic fires nothing
+    interval: 1m
+    input_series:
+      - series: 'up{job="recsys-api"}'
+        values: '1x10'
+      - series: 'recsys_ready'
+        values: '1x10'
+      - series: 'recsys_http_requests_total{route="/popular",status="200"}'
+        values: '0+600x10'
+      - series: 'recsys_http_requests_total{route="/popular",status="500"}'
+        values: '0+6x10'
+      - series: 'recsys_http_request_duration_seconds_bucket{route="/popular",le="0.01"}'
+        values: '0+600x10'
+      - series: 'recsys_http_request_duration_seconds_bucket{route="/popular",le="0.25"}'
+        values: '0+606x10'
+      - series: 'recsys_http_request_duration_seconds_bucket{route="/popular",le="+Inf"}'
+        values: '0+606x10'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: RecsysAPIHighErrorRate, exp_alerts: []}
+      - {eval_time: 10m, alertname: RecsysAPIHighLatencyP95, exp_alerts: []}
+      - {eval_time: 10m, alertname: RecsysAPINotReady, exp_alerts: []}
+      - {eval_time: 10m, alertname: RecsysAPIDown, exp_alerts: []}
+
+  - name: injected faults - 30% errors, all requests slow
+    interval: 1m
+    input_series:
+      - series: 'recsys_http_requests_total{route="/popular",status="200"}'
+        values: '0+420x10'
+      - series: 'recsys_http_requests_total{route="/popular",status="500"}'
+        values: '0+180x10'
+      - series: 'recsys_http_requests_total{route="/health",status="200"}'
+        values: '0+600x10'
+      - series: 'recsys_http_request_duration_seconds_bucket{route="/popular",le="0.25"}'
+        values: '0+0x10'
+      - series: 'recsys_http_request_duration_seconds_bucket{route="/popular",le="0.5"}'
+        values: '0+600x10'
+      - series: 'recsys_http_request_duration_seconds_bucket{route="/popular",le="+Inf"}'
+        values: '0+600x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RecsysAPIHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "30% of API requests fail with 5xx"}
+      - eval_time: 5m
+        alertname: RecsysAPIHighLatencyP95
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "API p95 latency 487.5ms (SLO 250 ms)"}
+
+  - name: not ready needs 2 minutes
+    interval: 1m
+    input_series:
+      - series: 'recsys_ready'
+        values: '0x5'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: RecsysAPINotReady, exp_alerts: []}
+      - eval_time: 3m
+        alertname: RecsysAPINotReady
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "API up but not ready (database unreachable or no active model version)"}

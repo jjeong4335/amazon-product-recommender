@@ -167,3 +167,18 @@ Each entry records what was chosen, the alternatives rejected, and why. Numbers 
 **PSI in numpy instead of Evidently**
 - Three distributions and one formula; Evidently would add a large dependency to the training image for that.
 - Per-user activity and ratings are compared with the most recent training window of the same length as the new batch. Comparing against the whole training period first flagged a stable batch as drifted (activity PSI 2.6), because a two-year window naturally holds more reviews per user than a two-month one.
+
+## API observability
+
+**prometheus_client with multiprocess mode, not a vendor agent**
+- The API runs two uvicorn workers; per-process counters would make every scrape show one worker's share. Multiprocess mode aggregates them through a shared directory that the container empties at start.
+- Readiness gauges are computed at scrape time with a custom collector, not a `Gauge`: in multiprocess mode a `Gauge` is written to the shared files and reported once per worker.
+
+**Route templates as labels**
+- `route="/recommend/{user_id}"`, never the raw path, so cardinality is bounded by the number of endpoints; unmatched paths share one label.
+
+**Fault injection by environment variable, read at start-up**
+- A runtime toggle endpoint would reach only one of the two workers and adds an attack surface. Restarting with `FAULT_ERROR_RATE` / `FAULT_LATENCY_MS` is how the CI drill runs, and both default to off.
+
+**A 2 s pool timeout for the readiness ping**
+- With the database down, the pool's default 30 s wait made `/ready` and `/metrics` hang. Readiness must answer fast so an orchestrator can act.

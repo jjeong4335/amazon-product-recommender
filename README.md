@@ -184,6 +184,22 @@ python scripts/latency.py --requests 1000                      # p50 / p95 -> re
 - Latency (`results/latency.json`): over 1,000 requests to `/recommend` after 50 warm-up requests, 10% of them unknown users, one at a time against the local docker compose stack on an 8-core / 8.6 GB laptop: **p50 2.17 ms, p95 2.88 ms, p99 3.54 ms**. This includes HTTP, FastAPI and one PostgreSQL lookup, not network distance.
 - Loaded version v1 (recent_popular): 1,895,240 precomputed recommendations, 512,230 item neighbours, 25,612 items.
 
+### Operations: metrics, readiness, alerts
+
+| Endpoint | Purpose |
+|---|---|
+| `/live` | liveness: the process answers; never touches the database |
+| `/ready` | readiness: 200 only if PostgreSQL answers (2 s pool timeout) and a model version is active, else 503 |
+| `/health` | detailed status for people and the web app, always 200 |
+| `/metrics` | Prometheus: `recsys_http_requests_total{method,route,status}`, `recsys_http_request_duration_seconds` histogram (p50/p95/p99 via PromQL), `recsys_ready`, `recsys_db_up` |
+
+- Labels use the route template (`/recommend/{user_id}`), so random URLs cannot create unbounded time series.
+- The container runs two uvicorn workers. Their counters are aggregated through `PROMETHEUS_MULTIPROC_DIR`; without that, every scrape would see one worker's numbers.
+- Every request writes one JSON log line (request id, route, status, duration) and returns `X-Request-ID`.
+- Alert rules (`monitoring/alerts.yml`, unit-tested with promtool): 5xx ratio above 5%, p95 above 250 ms, not ready for 2 minutes, scrape target down. `docker compose --profile monitoring up -d` adds Prometheus and a provisioned Grafana dashboard (request rate, error rate, p50/p95/p99, per-route latency, readiness).
+- Fault injection for drills, off unless set: `FAULT_ERROR_RATE=0.3 FAULT_LATENCY_MS=400` (operational routes are never affected). `scripts/load_test.py` generates traffic and reports client-side p50/p95/p99 and the error rate.
+- The `observability` CI job runs the real API (two workers, PostgreSQL) with Prometheus. Under a baseline load no alert may fire. With faults injected, the error-rate and p95 alerts must fire. With the database stopped, `/ready` must return 503 while `/live` stays 200.
+
 ## Web app
 
 `web/` is a Next.js + TypeScript app.
