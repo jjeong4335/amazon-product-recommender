@@ -6,9 +6,10 @@ official `timestamp` split), recorded to results/mlops_real_run.json and .md.
 
 Steps, all against one fresh MLflow store in runs/mlops_real/ (git-ignored):
   1. v1  SASRec (default config, seed 0)            -> registered, compared, promoted (no champion yet)
-  2. v2  same config, seed 1 (a routine retrain)    -> compared with v1 on the same validation users
-  3. v3  gate check: 1 epoch at lr 1e-5             -> compared with the champion; expected to be rejected
-  4. rollback drill: champion -> previous, if a previous champion exists
+  2. routine retrains: same config, seeds 1..--retrain-attempts, each compared with the champion on
+     the same validation users; stops at the first promotion (a failed retrain is retried, as in ops)
+  3. gate check: 1 epoch at lr 1e-5                 -> compared with the champion; expected to be rejected
+  4. rollback drill: champion -> previous (the champion a retrain replaced), if one was promoted
   5. monitor: drift and quality of the champion on the test period
 Every comparison scores champion and challenger on the same sampled validation users
 (fixed seed), through the registered pyfunc artifacts.
@@ -33,16 +34,19 @@ def main():
     ap.add_argument("--max-epochs", type=int, default=30)
     ap.add_argument("--eval-users", type=int, default=5000)
     ap.add_argument("--download", action="store_true", help="run scripts/download_data.sh first")
+    ap.add_argument("--retrain-attempts", type=int, default=3)
+    ap.add_argument("--tag", default="", help="suffix for the results files, e.g. all_users")
     a = ap.parse_args()
 
+    store = STORE.parent / ("mlops_real" + (f"_{a.tag}" if a.tag else ""))
     if a.download:
         subprocess.run(["bash", str(ROOT / "scripts" / "download_data.sh")], check=True,
                        env={**os.environ, "SKIP_META": "1"})
-    STORE.mkdir(parents=True, exist_ok=True)
-    os.environ["MLFLOW_TRACKING_URI"] = f"sqlite:///{STORE / 'mlruns.db'}"
+    store.mkdir(parents=True, exist_ok=True)
+    os.environ["MLFLOW_TRACKING_URI"] = f"sqlite:///{store / 'mlruns.db'}"
     os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
     os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
-    os.chdir(STORE)                                  # local artifacts live next to the store
+    os.chdir(store)                                  # local artifacts live next to the store
     sys.path.insert(0, str(ROOT))
 
     import mlflow
@@ -55,7 +59,7 @@ def main():
     from recsys.mlops.train import train_and_register
 
     if registry.status()["versions"]:
-        sys.exit(f"{STORE} already has registered versions; delete that folder for a fresh run")
+        sys.exit(f"{store} already has registered versions; delete that folder for a fresh run")
 
     t_all = time.perf_counter()
     parts = D.load("real", a.users or None, seed=0)
@@ -76,19 +80,25 @@ def main():
         return out
 
     base = {"max_epochs": a.max_epochs}
-    for label, params in [("v1: SASRec, default config, seed 0", {**base, "seed": 0}),
-                          ("v2: routine retrain, seed 1", {**base, "seed": 1}),
-                          ("v3: gate check, 1 epoch at lr 1e-5", {"max_epochs": 1, "lr": 1e-5, "seed": 2})]:
-        step(f"train {label}", lambda p=params: train_and_register(parts, p, data_source="real",
-                                                                   max_eval_users=a.eval_users))
-        step(f"compare and promote ({label.split(':')[0]})",
-             lambda: registry.compare_and_promote(parts, max_users=a.eval_users))
+
+    def candidate(label, params):
+        r = step(f"train {label}", lambda: train_and_register(parts, params, data_source="real",
+                                                              max_eval_users=a.eval_users))
+        return step(f"compare and promote (v{r['version']}: {label})",
+                    lambda: registry.compare_and_promote(parts, max_users=a.eval_users))
+
+    candidate("SASRec, default config, seed 0", {**base, "seed": 0})
+    for seed in range(1, a.retrain_attempts + 1):
+        if candidate(f"routine retrain, seed {seed}", {**base, "seed": seed})["decision"] == "promoted":
+            break
+    candidate("gate check, 1 epoch at lr 1e-5", {"max_epochs": 1, "lr": 1e-5, "seed": 99})
 
     if registry.alias_version(C.PREVIOUS):
         step("rollback drill", lambda: registry.rollback("drill: verify the previous champion can be restored"))
     else:
         log["steps"].append({"step": "rollback drill", "result": "skipped: no previous champion "
-                                                                  "(no challenger was promoted over v1)"})
+                                                                  f"(none of {a.retrain_attempts} retrains was "
+                                                                  "promoted over v1)"})
 
     seen = pd.concat([parts["train"], parts["valid"]])
     step("monitor champion on the test period",
@@ -99,9 +109,10 @@ def main():
     log["total_minutes"] = round((time.perf_counter() - t_all) / 60, 1)
 
     out = ROOT / "results"
-    (out / "mlops_real_run.json").write_text(json.dumps(log, indent=2, default=str))
-    (out / "mlops_real_run.md").write_text(markdown(log))
-    print(f"\nwrote {out / 'mlops_real_run.json'} and .md ({log['total_minutes']} min)")
+    name = "mlops_real_run" + (f"_{a.tag}" if a.tag else "")
+    (out / f"{name}.json").write_text(json.dumps(log, indent=2, default=str))
+    (out / f"{name}.md").write_text(markdown(log))
+    print(f"\nwrote {out / name}.json and .md ({log['total_minutes']} min)")
     mlflow.end_run()
 
 
@@ -149,7 +160,7 @@ def markdown(log: dict) -> str:
     L += ["", "Registry aliases at the end: " + ", ".join(f"{k} = v{v}" if v else f"{k} = none"
                                                           for k, v in log["registry"]["aliases"].items()), "",
           "Every decision is also written to the model version's tags in the MLflow registry "
-          "(`mlflow ui --backend-store-uri sqlite:///runs/mlops_real/mlruns.db`)."]
+          "(`mlflow ui --backend-store-uri sqlite:///runs/mlops_real[_TAG]/mlruns.db`)."]
     return "\n".join(L) + "\n"
 
 
