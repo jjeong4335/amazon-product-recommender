@@ -1,0 +1,328 @@
+{
+  "started": "2026-12-13T18:40:54+00:00",
+  "data": {
+    "source": "Amazon Reviews 2023, Video_Games, 5-core, official timestamp split",
+    "users_sampled": "all",
+    "train": 736827,
+    "valid": 34510,
+    "test": 43249,
+    "train_fingerprint": {
+      "rows": 736827,
+      "users": 91562,
+      "items": 22976,
+      "min_ts": "1999-10-22 21:43:15+00:00",
+      "max_ts": "2021-08-11 00:52:24.373000+00:00",
+      "sha256_16": "a5a4238ed3dc128d"
+    }
+  },
+  "env": {
+    "python": "3.14.8",
+    "machine": "macOS-27.2.1-arm64-arm-64bit-Mach-O"
+  },
+  "gates": {
+    "min_ndcg": 0.005,
+    "min_coverage": 0.01,
+    "max_relative_drop": 0.05
+  },
+  "steps": [
+    {
+      "step": "train SASRec, default config, seed 0",
+      "seconds": 492.9,
+      "result": {
+        "run_id": "a1f21befcecc4b96b99b6c7084138913",
+        "version": "1",
+        "valid": {
+          "users": 5000,
+          "recall@10": 0.016971711525189784,
+          "recall@10_ci95": [
+            0.013786458850931677,
+            0.020174540027605242
+          ],
+          "ndcg@10": 0.00879343335197564,
+          "ndcg@10_ci95": [
+            0.007221225642129756,
+            0.01053663378759079
+          ],
+          "coverage": 0.04269672701949861,
+          "mean_rec_popularity": 550.66488
+        },
+        "model_uri": "models:/m-8b5b81fc4ed14d1691ece6ceb6727dcc"
+      }
+    },
+    {
+      "step": "compare and promote (v1: SASRec, default config, seed 0)",
+      "seconds": 6.0,
+      "result": {
+        "challenger": "1",
+        "champion": null,
+        "challenger_valid": {
+          "users": 5000,
+          "recall@10": 0.016971711525189784,
+          "recall@10_ci95": [
+            0.013786458850931677,
+            0.020174540027605242
+          ],
+          "ndcg@10": 0.00879343335197564,
+          "ndcg@10_ci95": [
+            0.007221225642129756,
+            0.01053663378759079
+          ],
+          "coverage": 0.04269672701949861,
+          "mean_rec_popularity": 550.66488
+        },
+        "gates": {
+          "min_ndcg": 0.005,
+          "min_coverage": 0.01,
+          "max_relative_drop": 0.05
+        },
+        "decision": "promoted",
+        "reason": "all gates passed"
+      }
+    },
+    {
+      "step": "train routine retrain, seed 1",
+      "seconds": 668.6,
+      "result": {
+        "run_id": "6c4fc21db53d449089bc63fd5f78e52c",
+        "version": "2",
+        "valid": {
+          "users": 5000,
+          "recall@10": 0.018890395422991334,
+          "recall@10_ci95": [
+            0.015830120265958824,
+            0.02255693752468049
+          ],
+          "ndcg@10": 0.011386136646111959,
+          "ndcg@10_ci95": [
+            0.009395842492231288,
+            0.013652359311399445
+          ],
+          "coverage": 0.059366295264623954,
+          "mean_rec_popularity": 499.3292
+        },
+        "model_uri": "models:/m-5898c938f6b549719d5fc4a275f2e830"
+      }
+    },
+    {
+      "step": "compare and promote (v2: routine retrain, seed 1)",
+      "seconds": 11.2,
+      "result": {
+        "challenger": "2",
+        "champion": "1",
+        "challenger_valid": {
+          "users": 5000,
+          "recall@10": 0.018890395422991334,
+          "recall@10_ci95": [
+            0.015830120265958824,
+            0.02255693752468049
+          ],
+          "ndcg@10": 0.011386136646111959,
+          "ndcg@10_ci95": [
+            0.009395842492231288,
+            0.013652359311399445
+          ],
+          "coverage": 0.059366295264623954,
+          "mean_rec_popularity": 499.3292
+        },
+        "gates": {
+          "min_ndcg": 0.005,
+          "min_coverage": 0.01,
+          "max_relative_drop": 0.05
+        },
+        "champion_valid": {
+          "users": 5000,
+          "recall@10": 0.016971711525189784,
+          "recall@10_ci95": [
+            0.013786458850931677,
+            0.020174540027605242
+          ],
+          "ndcg@10": 0.00879343335197564,
+          "ndcg@10_ci95": [
+            0.007221225642129756,
+            0.01053663378759079
+          ],
+          "coverage": 0.04269672701949861,
+          "mean_rec_popularity": 550.66488
+        },
+        "paired_ndcg@10": {
+          "mean_diff": 0.002592703294136319,
+          "ci95": [
+            0.0005557110752260162,
+            0.004568467700398127
+          ],
+          "users": 5000,
+          "significant": true
+        },
+        "decision": "promoted",
+        "reason": "all gates passed"
+      }
+    },
+    {
+      "step": "train gate check, 1 epoch at lr 1e-5",
+      "seconds": 70.7,
+      "result": {
+        "run_id": "4f218637896946098fa1c32e0052737d",
+        "version": "3",
+        "valid": {
+          "users": 5000,
+          "recall@10": 0.00022666666666666666,
+          "recall@10_ci95": [
+            2e-05,
+            0.0005266666666666667
+          ],
+          "ndcg@10": 0.00017721459880397985,
+          "ndcg@10_ci95": [
+            1.3886244387355454e-05,
+            0.0003880062872366464
+          ],
+          "coverage": 0.18449686629526463,
+          "mean_rec_popularity": 52.668
+        },
+        "model_uri": "models:/m-03b480e06e7e4353a7ec12b4f620aed5"
+      }
+    },
+    {
+      "step": "compare and promote (v3: gate check, 1 epoch at lr 1e-5)",
+      "seconds": 11.1,
+      "result": {
+        "challenger": "3",
+        "champion": "2",
+        "challenger_valid": {
+          "users": 5000,
+          "recall@10": 0.00022666666666666666,
+          "recall@10_ci95": [
+            2e-05,
+            0.0005266666666666667
+          ],
+          "ndcg@10": 0.00017721459880397985,
+          "ndcg@10_ci95": [
+            1.3886244387355454e-05,
+            0.0003880062872366464
+          ],
+          "coverage": 0.18449686629526463,
+          "mean_rec_popularity": 52.668
+        },
+        "gates": {
+          "min_ndcg": 0.005,
+          "min_coverage": 0.01,
+          "max_relative_drop": 0.05
+        },
+        "champion_valid": {
+          "users": 5000,
+          "recall@10": 0.018890395422991334,
+          "recall@10_ci95": [
+            0.015830120265958824,
+            0.02255693752468049
+          ],
+          "ndcg@10": 0.011386136646111959,
+          "ndcg@10_ci95": [
+            0.009395842492231288,
+            0.013652359311399445
+          ],
+          "coverage": 0.059366295264623954,
+          "mean_rec_popularity": 499.3292
+        },
+        "paired_ndcg@10": {
+          "mean_diff": -0.011208922047307978,
+          "ci95": [
+            -0.013434800348180806,
+            -0.009217501668904934
+          ],
+          "users": 5000,
+          "significant": true
+        },
+        "decision": "rejected",
+        "reason": [
+          "ndcg@10 0.0002 < floor 0.005",
+          "paired \u0394NDCG@10 -0.0112 [-0.0134, -0.0092]: significantly worse than v2",
+          "paired \u0394NDCG@10 -0.0112 [-0.0134, -0.0092]: mean drop larger than 5% of the champion's NDCG"
+        ]
+      }
+    },
+    {
+      "step": "rollback drill",
+      "seconds": 0.0,
+      "result": {
+        "from": "2",
+        "to": "1",
+        "reason": "drill: verify the previous champion can be restored"
+      }
+    },
+    {
+      "step": "monitor champion on the test period",
+      "seconds": 5.7,
+      "result": {
+        "champion": 1,
+        "item_popularity_psi": 6.194829795340529,
+        "rating_psi": 0.018507579334437203,
+        "user_activity_psi": 0.07406461321938411,
+        "unseen_item_share": 0.6048232329071193,
+        "reference_rows": 736827,
+        "reference_window_rows": 53894,
+        "current_rows": 43249,
+        "current_ndcg_at_10": 0.007571712786277054,
+        "current_users": 5000,
+        "coverage": 0.04142085583714167,
+        "mean_rec_popularity": 565.87796,
+        "champion_valid_ndcg_at_10": 0.00879,
+        "ndcg_drop": 0.1385992279548288,
+        "alerts": [
+          "item_popularity_psi 6.195 > 0.2",
+          "unseen_item_share 60.5% > 20%"
+        ],
+        "retrain_recommended": true
+      }
+    }
+  ],
+  "registry": {
+    "aliases": {
+      "champion": "1",
+      "challenger": "3",
+      "previous": null
+    },
+    "versions": [
+      {
+        "version": 1,
+        "run_id": "a1f21befcecc4b96b99b6c7084138913",
+        "tags": {
+          "valid_ndcg_at_10": "0.00879",
+          "data.sha256_16": "a5a4238ed3dc128d",
+          "compared_at": "2026-12-13T18:49:13+00:00",
+          "compared_against": "none",
+          "decision": "promoted",
+          "promoted_at": "2026-12-13T18:49:14+00:00",
+          "retired_at": "2026-12-13T19:00:33+00:00",
+          "restored_at": "2026-12-13T19:01:55+00:00"
+        }
+      },
+      {
+        "version": 2,
+        "run_id": "6c4fc21db53d449089bc63fd5f78e52c",
+        "tags": {
+          "valid_ndcg_at_10": "0.01139",
+          "data.sha256_16": "a5a4238ed3dc128d",
+          "compared_at": "2026-12-13T19:00:33+00:00",
+          "compared_against": "v1",
+          "decision": "promoted",
+          "promoted_at": "2026-12-13T19:00:33+00:00",
+          "rolled_back_at": "2026-12-13T19:01:55+00:00",
+          "rollback_reason": "drill: verify the previous champion can be restored"
+        }
+      },
+      {
+        "version": 3,
+        "run_id": "4f218637896946098fa1c32e0052737d",
+        "tags": {
+          "valid_ndcg_at_10": "0.00018",
+          "data.sha256_16": "a5a4238ed3dc128d",
+          "compared_at": "2026-12-13T19:01:55+00:00",
+          "compared_against": "v2",
+          "decision": "rejected",
+          "decision_reason": "ndcg@10 0.0002 < floor 0.005; paired \u0394NDCG@10 -0.0112 [-0.0134, -0.0092]: significantly worse than v2; paired \u0394NDCG@10 -0.0112 [-0.0134, -0.0092]: mean drop larger than 5% of the champion's NDCG"
+        }
+      }
+    ]
+  },
+  "finished": "2026-12-13T19:02:01+00:00",
+  "total_minutes": 21.1
+}
