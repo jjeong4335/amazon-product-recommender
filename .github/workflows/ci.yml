@@ -149,7 +149,8 @@ jobs:
       - run: python scripts/seed_demo.py
       - name: Start the API (2 workers, multiprocess metrics)
         run: |
-          echo "JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
+          export JWT_SECRET=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')
+          echo "JWT_SECRET=$JWT_SECRET" >> "$GITHUB_ENV"   # later steps; this step uses the export
           cat > start_api.sh <<'SH'
           # stop any previous API and wait until the port is really free before starting again
           pkill -f "uvicorn serving.app" || true
