@@ -87,6 +87,53 @@ Does a transformer over each user's review sequence beat the recency list? `recs
 - **As a candidate source:** it raises candidate recall on test from 17.1% to 19.4%, and the ranker uses its score (49 splits). But the final accuracy gain is **not significant**: ranker_seq − ranker = +0.0004 [-0.0013, +0.0019].
 - **Run-to-run variation:** the 3-source ranker scored 0.0223 here and 0.0210 in the main run above. LightGBM's multi-threaded training is not bit-for-bit reproducible across environments (this run used a different OpenMP build). That variation is the size of the differences between rankers, so conclusions come from paired comparisons within one run. In this run both rankers beat the recency list (ranker +0.0019 [+0.0001, +0.0037], ranker_seq +0.0023 [+0.0003, +0.0041]); in the main run the difference was not significant.
 
+## MLOps: tracked training, registry, promotion, rollback, monitoring
+
+`recsys/mlops/` takes SASRec from a script that prints a number to a managed model lifecycle in **MLflow**:
+
+```mermaid
+flowchart LR
+  T[train.py<br/>SASRec in PyTorch] -->|params, per-epoch loss,<br/>data hash, git commit| R[(MLflow tracking<br/>+ Model Registry)]
+  R -->|alias: challenger| P[registry.compare_and_promote<br/>same users, paired bootstrap, gates]
+  P -->|pass| CH[alias: champion]
+  P -->|fail| X[rejected, reason tagged]
+  CH --> M[monitor.py<br/>PSI drift + NDCG on new data]
+  M -->|retrain_recommended| T
+  CH -.->|rollback| PR[alias: previous]
+```
+
+| Step | What happens |
+|---|---|
+| **Train** | Every hyperparameter is logged, plus the loss (BCE with one sampled negative per position), the optimizer (Adam, β = 0.9/0.98) and the early-stopping rule. Training loss and held-out NDCG@10 are logged per epoch. Each run is tagged with the git commit and a fingerprint of the training data (rows, users, items, time range, content hash). |
+| **Register** | The model is logged as a self-contained pyfunc (weights + item vocabulary + config, with a signature that declares `k`) and registered as a new version with the alias `challenger`. Validation is scored by loading that logged artifact, not the in-memory object, so the number belongs to what will be served. |
+| **Compare** | Champion and challenger are loaded from the registry and scored by the same code on the same validation users. |
+| **Promote** | The challenger replaces the champion only if it clears every gate: NDCG@10 and coverage floors, not significantly worse than the champion (upper end of the paired 95% CI ≥ 0), and a mean drop no larger than 5% of the champion's NDCG. The old champion gets the alias `previous`. Every decision and its reason are written to the version's tags. |
+| **Rollback** | `champion` is pointed back to `previous`. The rolled-back version is kept and tagged, and is refused if offered for promotion again. |
+| **Monitor** | Population stability index (PSI) of item popularity, ratings and per-user activity between the training data and a new batch, the share of interactions on items the model cannot score, and the champion's NDCG@10 on the batch against its validation NDCG. Any breach sets `retrain_recommended`. |
+| **Retrain** | `.github/workflows/retrain.yml` runs weekly: monitor, retrain when recommended (or on demand), promote through the gates. The registry persists between runs in the Actions cache, or on a shared server via the `MLFLOW_TRACKING_URI` secret. |
+
+```bash
+pip install -r requirements.txt -r requirements-dl.txt
+python -m recsys.mlops.pipeline retrain --data real --users 20000     # train -> register -> compare -> promote
+python -m recsys.mlops.pipeline monitor --data real                   # drift + quality of the champion
+python -m recsys.mlops.pipeline rollback --reason "bad release"
+python -m recsys.mlops.pipeline status
+mlflow ui --backend-store-uri sqlite:///mlruns.db                     # browse runs and versions
+```
+
+**Verified on synthetic data** (`--data synthetic`, the same code path; `tests/test_mlops.py` and the `mlops` CI job):
+
+| Scenario | Outcome |
+|---|---|
+| First model (v1) | promoted, validation NDCG@10 0.415 |
+| Broken retrain (1 epoch, learning rate 1e-5) | **rejected**: paired ΔNDCG@10 −0.384 [−0.417, −0.354], champion unchanged |
+| Comparable retrain (new seed) | promoted: ΔNDCG@10 +0.001 (not significant, within the 5% margin) |
+| Rollback | champion back to v1; the rolled-back version cannot be re-promoted by accident |
+| Monitor, next period of the same process | item-popularity PSI 0.03, rating PSI 0.001, NDCG −2% → no alert |
+| Monitor, drifted batch (new items take over, rating mix changes) | item-popularity PSI 2.91, 34% unseen items, NDCG −83% → `retrain_recommended` |
+
+The first promotion rule required the paired CI's lower bound to sit above a fixed margin. It rejected the comparable retrain above, because with a few hundred validation users the interval is wider than any sensible margin, so nothing could ever have been promoted. The rule now rejects only a significant drop or a mean drop beyond 5% (see `recsys/mlops/config.py`). The lifecycle has not yet been run on the full Amazon data; that is what the scheduled workflow does.
+
 ## SASRec inference: torch.compile, INT8, ONNX Runtime, TensorRT
 
 The same trained SASRec weights served by each backend (`scripts/bench_inference.py`; GPU run: [`notebooks/tensorrt_colab.ipynb`](notebooks/tensorrt_colab.ipynb)). Latency is one request (one user, batch 1) over 1,000 requests after a warm-up; NDCG@10 is on the full test set with the same top-10 code, compared per user against FP32. Full tables: [`results/inference_cpu.md`](results/inference_cpu.md), [`results/inference_cuda.md`](results/inference_cuda.md).

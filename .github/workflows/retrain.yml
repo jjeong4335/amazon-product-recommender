@@ -1,0 +1,84 @@
+# Scheduled retraining of the SASRec model on the real Amazon data.
+#
+# 1. monitor: score the current champion on the newest period and check drift
+# 2. retrain if the monitor recommends it (or always, when run by hand with force)
+# 3. the challenger is promoted only if it clears the gates in recsys/mlops/config.py
+#
+# Registry: set the MLFLOW_TRACKING_URI secret to use a shared MLflow server. Without it,
+# the run keeps a SQLite store + artifacts in the Actions cache, so the champion / previous
+# history carries over from one scheduled run to the next.
+name: retrain
+on:
+  schedule:
+    - cron: "17 6 * * 1"          # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      users:
+        description: "training users to sample (blank = all 94,762)"
+        default: "20000"
+      max_epochs:
+        description: "max epochs (early stopping usually ends sooner)"
+        default: "10"
+      force:
+        description: "retrain even if the monitor sees no drift"
+        type: boolean
+        default: false
+
+concurrency:
+  group: retrain
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI || format('sqlite:///{0}/registry/mlruns.db', github.workspace) }}
+      PYTHONPATH: ${{ github.workspace }}
+      MLFLOW_DISABLE_TELEMETRY: "true"
+      USERS: ${{ inputs.users || '20000' }}
+      EPOCHS: ${{ inputs.max_epochs || '10' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt "mlflow>=2.16"
+      - name: Restore the registry
+        uses: actions/cache/restore@v4
+        with:
+          path: registry
+          key: mlflow-registry-${{ github.run_id }}
+          restore-keys: mlflow-registry-
+      - name: Data (cached between runs)
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: amazon-2023-video-games-5core
+      - run: bash scripts/download_data.sh
+      - run: mkdir -p registry
+      # every MLflow command runs from registry/ so local artifacts are cached with the store
+      - name: Monitor the current champion
+        id: monitor
+        working-directory: registry
+        run: |
+          if python -m recsys.mlops.pipeline status | grep -q '"champion": null'; then
+            echo "no champion yet"; echo "retrain=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          python -m recsys.mlops.pipeline monitor --data real --users "$USERS" | tee monitor.json
+          if grep -q '"retrain_recommended": true' monitor.json; then r=true; else r=false; fi
+          echo "retrain=$r" >> "$GITHUB_OUTPUT"
+      - name: Retrain, compare, promote if the gates pass
+        if: steps.monitor.outputs.retrain == 'true' || inputs.force
+        working-directory: registry
+        run: python -m recsys.mlops.pipeline retrain --data real --users "$USERS" --max-epochs "$EPOCHS"
+      - working-directory: registry
+        run: python -m recsys.mlops.pipeline status
+      - name: Save the registry
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: registry
+          key: mlflow-registry-${{ github.run_id }}
