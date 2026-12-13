@@ -3,6 +3,7 @@
 #   bash scripts/download_data.sh                 # Video_Games, both splits
 #   bash scripts/download_data.sh Grocery_and_Gourmet_Food
 # Files land in data/raw/ (git-ignored). Re-running skips files that exist.
+# SKIP_META=1 skips the item metadata (not needed for training / MLOps).
 set -euo pipefail
 
 CATEGORY="${1:-Video_Games}"
@@ -25,7 +26,9 @@ done
 
 # metadata: Hugging Face first, UCSD (gzipped) as a fallback
 META="$DEST/meta/meta_$CATEGORY.jsonl"
-if [[ ! -s "$META" ]]; then
+if [[ "${SKIP_META:-0}" == "1" ]]; then
+  echo "SKIP_META=1: item metadata not downloaded"
+elif [[ ! -s "$META" ]]; then
   fetch "$HF/raw/meta_categories/meta_$CATEGORY.jsonl" "$META" || {
     fetch "$UCSD/meta_$CATEGORY.jsonl.gz" "$META.gz" && gunzip -f "$META.gz"
   }

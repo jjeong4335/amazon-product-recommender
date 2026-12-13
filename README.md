@@ -121,6 +121,18 @@ python -m recsys.mlops.pipeline status
 mlflow ui --backend-store-uri sqlite:///mlruns.db                     # browse runs and versions
 ```
 
+**Run on the real Amazon data** (`scripts/mlops_real_run.py --users 0`: all 91,562 training users, 736,827 training interactions, official `timestamp` split; every comparison on the same 5,000 validation users; 21 minutes on a MacBook CPU). Full record: [`results/mlops_real_run_all_users.md`](results/mlops_real_run_all_users.md).
+
+| Step | Outcome |
+|---|---|
+| v1: SASRec, seed 0 | registered; validation NDCG@10 0.0088, Recall@10 0.0170 → **promoted** (no champion yet) |
+| v2: routine retrain, seed 1 | NDCG@10 0.0114 → **promoted**: paired ΔNDCG@10 +0.0026 [+0.0006, +0.0046], significant; v1 became `previous` |
+| v3: gate check, 1 epoch at lr 1e-5 | NDCG@10 0.0002 → **rejected**: below the floor and significantly worse than v2 (−0.0112 [−0.0134, −0.0092]) |
+| Rollback drill | champion v2 → v1 restored through the registry aliases; v2 tagged as rolled back |
+| Monitor v1 on the test period | NDCG@10 0.0076 (−14% vs validation, under the 30% alert); 60% of test interactions are on items absent from training (item-popularity PSI 6.2) → **retrain recommended** |
+
+An earlier run on a 20,000-user sample ([`results/mlops_real_run_20k_users.md`](results/mlops_real_run_20k_users.md)) showed the gates catching a real failure: the seed-1 retrain collapsed onto a few popular items (coverage 0.1% vs 6.1%) and was rejected. The script now retries a failed retrain with new seeds, as an operations team would. The unseen-item share stays near 60% on the full data, so it is genuine drift (new releases after the training cut-off), not a sampling artefact. The rollback here is a drill: in production v2 would be re-promoted afterwards.
+
 **Verified on synthetic data** (`--data synthetic`, the same code path; `tests/test_mlops.py` and the `mlops` CI job):
 
 | Scenario | Outcome |
@@ -132,7 +144,7 @@ mlflow ui --backend-store-uri sqlite:///mlruns.db                     # browse r
 | Monitor, next period of the same process | item-popularity PSI 0.03, rating PSI 0.001, NDCG −2% → no alert |
 | Monitor, drifted batch (new items take over, rating mix changes) | item-popularity PSI 2.91, 34% unseen items, NDCG −83% → `retrain_recommended` |
 
-The first promotion rule required the paired CI's lower bound to sit above a fixed margin. It rejected the comparable retrain above, because with a few hundred validation users the interval is wider than any sensible margin, so nothing could ever have been promoted. The rule now rejects only a significant drop or a mean drop beyond 5% (see `recsys/mlops/config.py`). The lifecycle has not yet been run on the full Amazon data; that is what the scheduled workflow does.
+The first promotion rule required the paired CI's lower bound to sit above a fixed margin. It rejected the comparable retrain above, because with a few hundred validation users the interval is wider than any sensible margin, so nothing could ever have been promoted. The rule now rejects only a significant drop or a mean drop beyond 5% (see `recsys/mlops/config.py`). The weekly `retrain.yml` workflow runs the same lifecycle on a schedule.
 
 ## SASRec inference: torch.compile, INT8, ONNX Runtime, TensorRT
 
