@@ -165,7 +165,7 @@ jobs:
           grep -v '"route"' api.log | tail -60
           exit 1
           SH
-          JWT_SECRET=$(grep JWT_SECRET "$GITHUB_ENV" | cut -d= -f2-) bash start_api.sh
+          bash start_api.sh
       - name: Start Prometheus and Grafana
         run: |
           docker run -d --name prom --network host \
@@ -194,7 +194,7 @@ jobs:
           PY
       - name: Fault drill - 30% errors and +400 ms must fire both alerts
         run: |
-          JWT_SECRET=$(grep JWT_SECRET "$GITHUB_ENV" | cut -d= -f2-) FAULT_ERROR_RATE=0.3 FAULT_LATENCY_MS=400 bash start_api.sh
+          FAULT_ERROR_RATE=0.3 FAULT_LATENCY_MS=400 bash start_api.sh
           python scripts/load_test.py --seconds 330 --concurrency 8 --out results/ci/load_faults.json &
           LOAD_PID=$!
           for i in $(seq 66); do
@@ -212,7 +212,7 @@ jobs:
           kill -INT $LOAD_PID 2>/dev/null || true
       - name: Readiness drill - database down
         run: |
-          JWT_SECRET=$(grep JWT_SECRET "$GITHUB_ENV" | cut -d= -f2-) bash start_api.sh
+          bash start_api.sh
           docker stop ${{ job.services.postgres.id }}
           sleep 3
           ready=$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' localhost:8000/ready)

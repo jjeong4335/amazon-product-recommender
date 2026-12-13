@@ -101,6 +101,7 @@ def install(app) -> None:
             try:
                 response = await call_next(request)
             except Exception:                                  # an unhandled error is still a 500 to count
+                log.exception("unhandled error on %s", path)
                 response = JSONResponse({"detail": "internal error"}, status_code=500)
             route = route_of(request)
         elapsed = time.perf_counter() - start
