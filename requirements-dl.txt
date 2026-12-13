@@ -1,1 +1,2 @@
 torch>=2.6  # SASRec. On macOS install from conda-forge with LightGBM: conda install -c conda-forge pytorch llvm-openmp
+mlflow>=2.16  # experiment tracking + model registry (recsys/mlops)

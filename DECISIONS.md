@@ -148,3 +148,22 @@ Each entry records what was chosen, the alternatives rejected, and why. Numbers 
 - pip-installed torch ships its own libomp, causing a segmentation fault when used with LightGBM in the same process.
 - Installing pytorch and llvm-openmp from conda-forge makes both share one libomp, which resolves it.
 - The OpenMP build change shifted the same ranker's score from 0.0210 to 0.0223, so conclusions are drawn only from paired comparisons within the same run.
+
+## MLOps
+
+**MLflow for tracking and the registry; aliases, not stages**
+- Rejected alternatives: Weights & Biases (hosted account), a hand-rolled JSON registry.
+- MLflow runs locally against SQLite with no server, and the same code points at a shared server through `MLFLOW_TRACKING_URI`.
+- Stages (Staging/Production) are deprecated in recent MLflow; `champion` / `challenger` / `previous` aliases express the same thing and make rollback a single alias move.
+
+**Package the model as a pyfunc with its item vocabulary**
+- The comparison step, the monitor and any server load the model by alias and call the same `predict`, so champion and challenger are always scored by identical code.
+- Validation is computed from the logged artifact, not the in-memory model, so a packaging bug shows up as a bad score instead of a silent difference.
+
+**Promotion rule: not significantly worse and within 5%, not "CI above a margin"**
+- The stricter non-inferiority rule (paired CI lower bound > −margin) was tried first and rejected an equally good retrain on synthetic data: with a few hundred validation users the interval is wider than the margin, so nothing could be promoted.
+- The rule kept: reject if the paired CI is entirely below 0, or if the mean drop exceeds 5% of the champion's NDCG; plus absolute floors so a broken first model is never promoted.
+
+**PSI in numpy instead of Evidently**
+- Three distributions and one formula; Evidently would add a large dependency to the training image for that.
+- Per-user activity and ratings are compared with the most recent training window of the same length as the new batch. Comparing against the whole training period first flagged a stable batch as drifted (activity PSI 2.6), because a two-year window naturally holds more reviews per user than a two-month one.

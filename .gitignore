@@ -4,3 +4,8 @@ __pycache__/
 .venv/
 .env
 models/
+
+# MLflow tracking store and artifacts (recsys/mlops)
+mlruns.db
+mlruns/
+mlartifacts/
